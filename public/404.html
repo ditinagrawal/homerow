@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Homerow</title>
+  <script>
+    // Static hosts (GitHub Pages, Netlify) serve this page for paths like /homerow/lesson/x that have no file.
+    // Remember the route, hop to the app's folder, and the app puts the clean URL back.
+    (function () {
+      var routes = ['lesson', 'play', 'games', 'progress'];
+      var parts = location.pathname.split('/');
+      var i = parts.findIndex(function (p) { return routes.indexOf(p) !== -1; });
+      if (i === -1) { location.replace('/'); return; }
+      var base = parts.slice(0, i).join('/') + '/';
+      try { sessionStorage.setItem('homerow:redirect', '/' + parts.slice(i).join('/') + location.search); } catch (e) {}
+      location.replace(base);
+    })();
+  </script>
+</head>
+<body></body>
+</html>
