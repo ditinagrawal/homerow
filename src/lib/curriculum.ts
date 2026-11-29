@@ -801,8 +801,24 @@ function unitFinished(u: Unit) {
   const legacy = LEGACY_FINALS[u.id] ? store.lesson(LEGACY_FINALS[u.id]) : null;
   return cleanRuns(last) >= last.req.reps || !!(legacy && legacy.clean >= 1);
 }
-export const passed = (L: Lesson) => cleanRuns(L) >= L.req.reps || (!L.free && unitFinished(L.unit));
-export const isUnlocked = (L: Lesson) => !!L.free || store.settings().unlockAll || L.index === 0 || passed(L) || passed(lessons[L.index - 1]);
+/* Finals are always open so you can test out: every stage's Final, and each unit's last lesson (its final race). */
+export const isFinal = (L: Lesson) => !L.free && (L.level === 'final' || L === L.unit.lessons[L.unit.lessons.length - 1]);
+const finals = lessons.filter(isFinal);
+/* The furthest final you have passed: everything before it counts as complete. */
+function furthestFinal() {
+  let at = -1;
+  for (const F of finals) {
+    const last = F === F.unit.lessons[F.unit.lessons.length - 1];
+    if (cleanRuns(F) >= F.req.reps || (last && unitFinished(F.unit))) at = F.index;
+  }
+  return at;
+}
+export const passed = (L: Lesson) => cleanRuns(L) >= L.req.reps || (!L.free && (unitFinished(L.unit) || L.index < furthestFinal()));
+/* Unlocked in order: the lesson before it is done. */
+const inOrder = (L: Lesson) => L.index === 0 || passed(L) || passed(lessons[L.index - 1]);
+export const isUnlocked = (L: Lesson) => !!L.free || store.settings().unlockAll || isFinal(L) || inOrder(L);
+/* A final you can take early: passing it completes every lesson before it. */
+export const canTestOut = (L: Lesson) => isFinal(L) && !store.settings().unlockAll && !inOrder(L);
 export function current() { return lessons.find((x) => !passed(x)) || lessons[lessons.length - 1]; }
 export const route = (L: Lesson) => (L.kind === 'game' ? `/play/${L.id}` : `/lesson/${L.id}`);
 

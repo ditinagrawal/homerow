@@ -99,6 +99,7 @@ function Popover({ L }: { L: Lesson }) {
       <h3>{L.title}</h3>
       <p>{describe(L)}</p>
       <p className="req-line"><b>To pass:</b> {C.reqText(L)}</p>
+      {C.canTestOut(L) && <p className="req-line ppop-skip"><b>Skip ahead:</b> pass this final and every lesson before it counts as complete.</p>}
       {tuned.length > 0 && <p className="req-line ppop-tuned"><b>Tuned to you:</b> extra {tuned.map((k) => <kbd key={k}>{k === ';' ? ';' : k.toUpperCase()}</kbd>)}, your most-missed {tuned.length === 1 ? 'key' : 'keys'} from earlier levels (see Progress).</p>}
       {L.req.reps > 1 && (
         <div className="reps reps--left">
