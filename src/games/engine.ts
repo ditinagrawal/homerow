@@ -12,26 +12,31 @@ import { FREE_SETS, PAL } from './meta';
 import { balloon } from './balloon';
 import { meteor } from './meteor';
 import { mole } from './mole';
+import { lava } from './lava';
 import type { BurstOpts, Engine, Scene, Target } from './types';
 
 export const SCENES: Record<string, Scene> = {
   balloon: balloon as unknown as Scene,
   meteor: meteor as unknown as Scene,
   mole: mole as unknown as Scene,
+  lava: lava as unknown as Scene,
 };
 
-const GAME_IDS = ['balloon', 'meteor', 'mole', 'race'];
+const GAME_IDS = ['balloon', 'meteor', 'mole', 'lava', 'race'];
+/* Lava Row needs keys off the home row. */
+export const LAVA_SETS = ['toprow', 'reach', 'bottomrow'];
 
 /* /play/<lesson-id | game>?mode=&set=&wpm= → what to play. */
 export function resolveConfig(target: string | undefined, q: Record<string, string>): GameConfig {
   const L = C.byId(target);
   if (L && L.kind === 'game') return Object.assign(C.gameConfig(L), { lesson: L, key: L.id });
   const game = target && GAME_IDS.includes(target) ? target : 'balloon';
-  const setId = FREE_SETS[q.set] ? q.set : 'home';
+  const isLava = game === 'lava';
+  const setId = isLava ? (LAVA_SETS.includes(q.set) ? q.set : 'toprow') : FREE_SETS[q.set] && !LAVA_SETS.includes(q.set) ? q.set : 'home';
   const set = FREE_SETS[setId];
-  const mode = q.mode === 'words' && !set.lettersOnly ? 'words' : 'letters';
   const allowed = new Set(set.chars.split('').filter((c) => /[a-z]/.test(c)));
   const words = W.pool(allowed);
+  const mode = q.mode === 'words' && !set.lettersOnly && words.length >= 8 ? 'words' : 'letters';
   const cfg: GameConfig = { game, mode, chars: set.chars.split(''), words, goal: 0, key: `${game}:${mode}:${setId}`, setId, setLabel: set.label, text: null };
   if (game === 'race') {
     const rival = clamp(parseInt(q.wpm, 10) || 20, 5, 150);
@@ -54,7 +59,7 @@ export function resolveConfig(target: string | undefined, q: Record<string, stri
 export type GameState = 'intro' | 'countdown' | 'play' | 'paused' | 'over';
 export interface Hud { score: number; level: number; hits: number; acc: number; combo: number; hp: number }
 export interface GameResult {
-  reachedGoal: boolean; won: boolean; acc: number; accOk: boolean; stars: number;
+  reachedGoal: boolean; won: boolean; acc: number; accOk: boolean; stars: number; burns: number;
   rec: RecordOutcome | null; best: boolean; score: number; hits: number; lives: number; next: Lesson | null;
 }
 export interface EngineUI {
@@ -75,7 +80,7 @@ export function createEngine(canvas: HTMLCanvasElement, cfg: GameConfig, scene: 
   const E: Engine = {
     cfg, ctx, MAX_LIVES,
     targets: [], particles: [], floaters: [],
-    score: 0, hp: MAX_HP, level: 1, hits: 0, combo: 0, maxCombo: 0, keys: 0, misses: 0, escaped: 0,
+    score: 0, hp: MAX_HP, level: 1, hits: 0, combo: 0, maxCombo: 0, keys: 0, misses: 0, escaped: 0, burns: 0,
     get lives() { return this.hp / 2; },
     lock: null, spawnT: 0, time: 0, shake: 0, startedAt: 0,
     get W() { return W; }, get H() { return H; },
@@ -173,6 +178,14 @@ export function createEngine(canvas: HTMLCanvasElement, cfg: GameConfig, scene: 
   }
   function typeChar(ch: string) {
     E.keys++;
+    if (scene.burns?.(E, ch)) {
+      // Lava Row: a forbidden key costs a whole heart, wherever you were in a word
+      E.misses++;
+      E.burns++;
+      scene.burn?.(E, ch);
+      hurt(2);
+      return;
+    }
     if (cfg.mode === 'letters') {
       const cands = E.targets.filter((t) => t.text === ch);
       if (!cands.length) return miss(ch);
@@ -277,7 +290,7 @@ export function createEngine(canvas: HTMLCanvasElement, cfg: GameConfig, scene: 
     let stars = 0;
     let rec: RecordOutcome | null = null;
     if (L) {
-      if (won) stars = Math.min(5, 1 + Number(acc >= 95) + Number(acc >= 98) + Number(E.hp === MAX_HP) + Number(E.escaped === 0));
+      if (won) stars = Math.min(5, 1 + Number(acc >= 95) + Number(acc >= 98) + Number(E.hp === MAX_HP) + Number(E.escaped === 0 && E.burns === 0));
       rec = store.recordLesson(L.id, { stars, wpm: null, acc, ms: seconds * 1000, met: won, reps: L.req.reps });
     } else {
       store.addSeconds(seconds);
@@ -285,7 +298,7 @@ export function createEngine(canvas: HTMLCanvasElement, cfg: GameConfig, scene: 
     }
     store.logGame({ game: cfg.game, mode: cfg.mode, set: cfg.setId || null, lesson: L ? L.id : null, score: E.score, hits: E.hits, acc, result: L ? (won ? 'passed' : 'failed') : 'over' });
     if (won || (!L && E.score > 0)) sound.success(); else sound.fail();
-    ui.over({ reachedGoal, won, acc, accOk, stars, rec, best, score: E.score, hits: E.hits, lives: E.lives, next: L ? C.next(L) : null });
+    ui.over({ reachedGoal, won, acc, accOk, stars, burns: E.burns, rec, best, score: E.score, hits: E.hits, lives: E.lives, next: L ? C.next(L) : null });
   }
 
   window.addEventListener('resize', resize);
@@ -321,7 +334,7 @@ export function createEngine(canvas: HTMLCanvasElement, cfg: GameConfig, scene: 
       return true;
     },
     reset() {
-      Object.assign(E, { targets: [], particles: [], floaters: [], score: 0, hp: MAX_HP, level: 1, hits: 0, combo: 0, maxCombo: 0, keys: 0, misses: 0, escaped: 0, lock: null, time: 0, shake: 0, spawnT: 0 });
+      Object.assign(E, { targets: [], particles: [], floaters: [], score: 0, hp: MAX_HP, level: 1, hits: 0, combo: 0, maxCombo: 0, keys: 0, misses: 0, escaped: 0, burns: 0, lock: null, time: 0, shake: 0, spawnT: 0 });
       hud();
       if (scene.reset) scene.reset(E);
     },

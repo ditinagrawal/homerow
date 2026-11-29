@@ -4,7 +4,7 @@
 import { pick, randInt, shuffle } from './util';
 import { store } from './store';
 import { words as W, type SentenceBank } from './words';
-import { info } from './keyboard';
+import { FINGER, info } from './keyboard';
 import { GAME_GOAL_TEXT } from '../games/meta';
 
 export interface Req { acc: number; wpm: number; reps: number }
@@ -28,7 +28,15 @@ export interface ItemSpec {
   chapter?: string;
   bank?: SentenceBank;
   p?: number;
+  /* Final exams: this many mistakes ends the run. */
+  strikes?: number;
+  /* Final exams: no on-screen keyboard, hand guide or finger hints. */
+  blind?: boolean;
 }
+
+/* A stretch of the lesson text that must be typed while a key is held down (anchor drills). */
+export interface Anchor { from: number; to: number; key: string }
+export interface Built { text: string; anchors: Anchor[] }
 interface StageSpec { name: string; checkpoint?: boolean; items: ItemSpec[] }
 interface UnitSpec { id: string; title: string; goal: number; blurb: string; stages: StageSpec[] }
 
@@ -57,29 +65,47 @@ export const REQ: Record<string, { acc: number; wpm?: number; reps: number }> = 
   basic: { acc: 94, wpm: 0, reps: 2 },
   medium: { acc: 95, wpm: 0.6, reps: 2 },
   hard: { acc: 96, wpm: 0.8, reps: 2 },
+  anchor: { acc: 95, wpm: 0.5, reps: 2 }, // hard lessons with the anchor-hold twist: holding a key costs some speed
+  final: { acc: 96, wpm: 0.7, reps: 1 },  // plus 3 strikes and no keyboard
   review: { acc: 96, wpm: 0.8, reps: 1 },
   test: { acc: 97, wpm: 1, reps: 1 },
   gate: { acc: 92, reps: 1 },
   boss: { acc: 95, reps: 1 },
   theory: { acc: 0, reps: 1 },
 };
-const LEVEL_LABEL: Record<string, string> = { theory: 'Theory', basic: 'Basic', medium: 'Medium', hard: 'Hard', review: 'Review', test: 'Unit test', gate: 'Gate game', boss: 'Boss' };
+const LEVEL_LABEL: Record<string, string> = { theory: 'Theory', basic: 'Basic', medium: 'Medium', hard: 'Hard', final: 'Final', review: 'Review', test: 'Unit test', gate: 'Test game', boss: 'Boss' };
+
+/* The home row. In Lava Row these keys are lava. */
+export const HOME_ROW = 'asdfghjkl;';
 
 /* ---------- Spec helpers ---------- */
-interface StageExtra { label?: string; moreBasic?: { title: string; variant: string }[]; moreMedium?: { title: string; variant: string }[]; mediumTitle?: string; hardTitle?: string }
-// A full stage for a set of new keys.
-function stage(keys: string[], title: string, tip: string, game: Partial<ItemSpec>, extra: StageExtra = {}): StageSpec {
-  const items: ItemSpec[] = [{ kind: 'new', level: 'basic', keys, title, tip, label: extra.label }];
-  (extra.moreBasic || []).forEach((v) => items.push({ kind: 'new', level: 'basic', keys, title: v.title, tip, variant: v.variant, label: extra.label, noIntro: true }));
-  (extra.moreMedium || []).forEach((v) => items.push({ kind: 'practice', level: 'medium', focus: keys, title: v.title, variant: v.variant }));
-  items.push({ kind: 'practice', level: 'medium', focus: keys, title: extra.mediumTitle || `${title}: mix` });
-  items.push({ kind: 'practice', level: 'hard', focus: keys, title: extra.hardTitle || `${title}: speed` });
-  items.push(Object.assign({ kind: 'game', level: 'gate', title: '' }, game));
-  return { name: extra.label || keys.map((k) => k.toUpperCase()).join(' '), items };
+interface StageExtra {
+  label?: string;
+  /* Medium: how the new keys meet the old ones. 'alt' = switch hands (F J, nothing older yet); 'reach' = reach-and-return from home. */
+  medium?: { title: string; variant?: string };
+  /* Hard: the twist. Defaults to the anchor hold. */
+  hard?: { title: string; variant?: string };
+  noFinal?: boolean;
 }
+/* A full stage for a set of new keys. Every step is a different kind of hard:
+   Basic (only the new keys) → Medium (with the old keys) → Hard (a twist: hold an anchor key) → Test (a game you must win)
+   → Final (no keyboard, 3 strikes and you're out). After the final, the keys are yours. */
+function stage(keys: string[], title: string, tip: string, game: Partial<ItemSpec>, extra: StageExtra = {}): StageSpec {
+  const name = extra.label || keys.map((k) => k.toUpperCase()).join(' ');
+  const medium = extra.medium || { title: 'with old keys' };
+  const hard = extra.hard || { title: 'anchor hold', variant: 'anchor' };
+  const items: ItemSpec[] = [
+    { kind: 'new', level: 'basic', keys, title, tip, label: extra.label },
+    { kind: 'practice', level: 'medium', focus: keys, title: `${name}: ${medium.title}`, variant: medium.variant },
+    { kind: 'practice', level: 'hard', focus: keys, title: `${name}: ${hard.title}`, variant: hard.variant },
+    Object.assign({ kind: 'game', level: 'gate', title: '' }, game),
+  ];
+  if (!extra.noFinal) items.push({ kind: 'final', level: 'final', focus: keys, title: `${name} final`, count: 22, strikes: 3, blind: true });
+  return { name, items };
+}
+const REACH = { title: 'reach and return', variant: 'reach' };
 // A checkpoint between stages: review everything so far, sometimes followed by a game.
 const checkpoint = (name: string, items: ItemSpec[]): StageSpec => ({ name, checkpoint: true, items });
-const review = (title: string, n = 30): ItemSpec => ({ kind: 'review', level: 'review', title, count: n });
 const test = (title: string, n = 40): ItemSpec => ({ kind: 'test', level: 'test', title, count: n });
 const boss = (game: string, title: string, more: Partial<ItemSpec> = {}): ItemSpec => Object.assign({ kind: 'game', level: 'boss', game, title }, more);
 // A theory chapter: slides with animations, then a short quiz. Content lives in content/theory.ts.
@@ -90,22 +116,19 @@ const withTheory = (t: ItemSpec, st: StageSpec) => Object.assign(st, { items: [t
 const UNITS: UnitSpec[] = [
   {
     id: 'home', title: 'Home row', goal: 12,
-    blurb: 'Where your fingers live. Every other key is a short trip from here and back. Each pair goes Basic → Medium → Hard → a game you must win.',
+    blurb: 'Where your fingers live. Every pair goes Basic → Medium → Hard → Test → Final, and each step is harder than the last.',
     stages: [
-      checkpoint('Start', [theory('welcome', 'Welcome to touch typing'), theory('posture', 'Sit like a typist')]),
-      withTheory(theory('homerow', 'Home row: where fingers live'), stage(['f', 'j'], 'F and J', 'Rest your left fingers on A S D F and your right fingers on J K L ;. Feel the small bumps on F and J — that is home base. Your index fingers never leave them for long.',
-        { game: 'balloon', mode: 'letters', goal: 30, title: 'Balloon Pop' },
-        { moreBasic: [{ title: 'F J: switch hands', variant: 'alt' }, { title: 'F J: doubles', variant: 'double' }], moreMedium: [{ title: 'F J: rhythm', variant: 'rhythm' }] })),
-      withTheory(theory('eyes', 'Eyes on the screen'), stage(['d', 'k'], 'D and K', 'Middle fingers. Keep your index fingers resting on F and J while you type.',
-        { game: 'mole', mode: 'letters', goal: 30, title: 'Mole Patrol' })),
-      checkpoint('Check', [theory('accuracy', 'Accuracy before speed'), review('F J D K review', 28), { kind: 'game', level: 'gate', game: 'meteor', mode: 'letters', goal: 35, title: 'Meteor Shield' }]),
+      checkpoint('Start', [theory('start', 'Welcome + how to sit')]),
+      withTheory(theory('homebase', 'Home row: where fingers live'), stage(['f', 'j'], 'F and J', 'Rest your left fingers on A S D F and your right fingers on J K L ;. Feel the small bumps on F and J — that is home base. Your index fingers never leave them for long.',
+        { game: 'balloon', mode: 'letters', goal: 30, title: 'Balloon Pop' }, { medium: { title: 'switch hands', variant: 'alt' } })),
+      stage(['d', 'k'], 'D and K', 'Middle fingers. Keep your index fingers resting on F and J while you type.',
+        { game: 'mole', mode: 'letters', goal: 30, title: 'Mole Patrol' }),
       stage(['s', 'l'], 'S and L', 'Ring fingers. Only the finger that types should move.',
-        { game: 'balloon', mode: 'letters', goal: 35, title: 'Balloon Pop' }),
-      stage(['a', ';'], 'A and ;', 'Pinkies. They are the weakest fingers, so go gently and keep them curved.',
-        { game: 'mole', mode: 'letters', goal: 40, title: 'Mole Patrol' }),
-      checkpoint('Check', [review('Home row review', 32), boss('race', 'Home row race', { mode: 'letters', rival: 10 })]),
-      withTheory(theory('reach', 'Reach, then return'), stage(['g', 'h'], 'G and H', 'Index fingers stretch one key toward the middle, then come straight back to F and J.',
-        { game: 'meteor', mode: 'letters', goal: 40, title: 'Meteor Shield' })),
+        { game: 'meteor', mode: 'letters', goal: 35, title: 'Meteor Shield' }),
+      stage(['a', ';'], 'A and ;', 'Pinkies. They are the weakest fingers, so go gently and keep them curved. The anchor drill will keep your hand from sliding.',
+        { game: 'balloon', mode: 'letters', goal: 40, title: 'Balloon Pop' }),
+      withTheory(theory('reachfirst', 'Reach, then return'), stage(['g', 'h'], 'G and H', 'Index fingers stretch one key toward the middle, then come straight back to F and J.',
+        { game: 'mole', mode: 'letters', goal: 40, title: 'Mole Patrol' }, { medium: REACH })),
       checkpoint('Words', [
         { kind: 'words', level: 'medium', title: 'First words', count: 18 },
         { kind: 'words', level: 'hard', title: 'Home row words', count: 26 },
@@ -116,19 +139,22 @@ const UNITS: UnitSpec[] = [
   },
   {
     id: 'top', title: 'Top row', goal: 15,
-    blurb: 'Reach up, then come home. Fingers return to the home row after every key.',
+    blurb: 'Reach up without touching home. Every test game is Lava Row: press a home key by accident and you get burned.',
     stages: [
-      withTheory(theory('toprow', 'Reaching up'), stage(['e', 'i'], 'E and I', 'Middle fingers reach up and slightly left: D → E, K → I.', { game: 'balloon', mode: 'letters', goal: 35, title: 'Balloon Pop' })),
-      stage(['r', 'u'], 'R and U', 'Index fingers reach up: F → R, J → U.', { game: 'mole', mode: 'letters', goal: 35, title: 'Mole Patrol' }),
-      checkpoint('Check', [review('E I R U review'), { kind: 'game', level: 'gate', game: 'meteor', mode: 'words', goal: 15, title: 'Meteor Shield' }]),
-      stage(['t', 'y'], 'T and Y', 'Index fingers again, a longer reach up and toward the middle.', { game: 'balloon', mode: 'words', goal: 15, title: 'Balloon Pop' }),
-      stage(['w', 'o'], 'W and O', 'Ring fingers reach up: S → W, L → O.', { game: 'mole', mode: 'letters', goal: 40, title: 'Mole Patrol' }),
-      checkpoint('Check', [review('Top row review', 32), boss('race', 'Top row race', { mode: 'words', rival: 13 })]),
-      stage(['q', 'p'], 'Q and P', 'Pinkies reach up. Keep the other fingers anchored on the home row.', { game: 'meteor', mode: 'letters', goal: 45, title: 'Meteor Shield' }),
+      withTheory(theory('toprow', 'Reaching up'), stage(['e', 'i'], 'E and I', 'Middle fingers lift, then reach up and slightly left: D → E, K → I. Lift first so D and K are not pressed on the way.',
+        { game: 'lava', mode: 'letters', goal: 30, title: 'Lava Row' }, { medium: REACH })),
+      stage(['r', 'u'], 'R and U', 'Index fingers reach up: F → R, J → U. Float your hand; never push down on the home keys.',
+        { game: 'lava', mode: 'letters', goal: 35, title: 'Lava Row' }, { medium: REACH }),
+      stage(['t', 'y'], 'T and Y', 'Index fingers again, a longer reach up and toward the middle.',
+        { game: 'lava', mode: 'letters', goal: 35, title: 'Lava Row' }, { medium: REACH }),
+      stage(['w', 'o'], 'W and O', 'Ring fingers reach up: S → W, L → O. Keep the other fingers hovering, not pressing.',
+        { game: 'lava', mode: 'words', goal: 15, title: 'Lava Row' }, { medium: REACH }),
+      stage(['q', 'p'], 'Q and P', 'Pinkies reach up. The anchor drill keeps the rest of your hand on the home row.',
+        { game: 'lava', mode: 'words', goal: 18, title: 'Lava Row' }, { medium: REACH }),
       checkpoint('Words', [
         { kind: 'words', level: 'medium', title: 'Top row words', count: 22 },
         { kind: 'phrases', level: 'hard', title: 'Short phrases', count: 6 },
-        { kind: 'game', level: 'gate', game: 'meteor', mode: 'words', goal: 20, title: 'Meteor Shield' },
+        { kind: 'game', level: 'gate', game: 'lava', mode: 'words', goal: 22, title: 'Lava Row' },
       ]),
       checkpoint('Final', [test('Top row test'), boss('race', 'Top row final', { mode: 'words', rival: 15 })]),
     ],
@@ -137,13 +163,12 @@ const UNITS: UnitSpec[] = [
     id: 'bottom', title: 'Bottom row', goal: 18,
     blurb: 'Curl down, then come home. After this unit you can type every letter.',
     stages: [
-      withTheory(theory('bottomrow', 'Curling down + the full map'), stage(['v', 'm'], 'V and M', 'Index fingers curl down: F → V, J → M.', { game: 'balloon', mode: 'letters', goal: 40, title: 'Balloon Pop' })),
-      stage(['c', ','], 'C and ,', 'Middle fingers curl down: D → C, K → comma.', { game: 'mole', mode: 'letters', goal: 40, title: 'Mole Patrol' }),
-      checkpoint('Check', [review('V M C review'), { kind: 'game', level: 'gate', game: 'meteor', mode: 'words', goal: 20, title: 'Meteor Shield' }]),
-      stage(['x', '.'], 'X and .', 'Ring fingers curl down. The period lives under your right ring finger.', { game: 'balloon', mode: 'words', goal: 18, title: 'Balloon Pop' }),
-      stage(['b', 'n'], 'B and N', 'Index fingers reach down and toward the middle.', { game: 'mole', mode: 'words', goal: 15, title: 'Mole Patrol' }),
-      checkpoint('Check', [review('Bottom row review', 32), boss('race', 'Bottom row race', { mode: 'words', rival: 16 })]),
-      stage(['z', '/'], 'Z and /', 'Pinkies curl down. Z is a stretch, so move slowly and come back to A.', { game: 'meteor', mode: 'letters', goal: 50, title: 'Meteor Shield' }),
+      withTheory(theory('bottomrow', 'Curling down + the full map'), stage(['v', 'm'], 'V and M', 'Index fingers curl down: F → V, J → M.',
+        { game: 'lava', mode: 'letters', goal: 35, title: 'Lava Row' }, { medium: REACH })),
+      stage(['c', ','], 'C and ,', 'Middle fingers curl down: D → C, K → comma.', { game: 'mole', mode: 'letters', goal: 40, title: 'Mole Patrol' }, { medium: REACH }),
+      stage(['x', '.'], 'X and .', 'Ring fingers curl down. The period lives under your right ring finger.', { game: 'lava', mode: 'letters', goal: 40, title: 'Lava Row' }, { medium: REACH }),
+      stage(['b', 'n'], 'B and N', 'Index fingers reach down and toward the middle.', { game: 'balloon', mode: 'words', goal: 15, title: 'Balloon Pop' }, { medium: REACH }),
+      stage(['z', '/'], 'Z and /', 'Pinkies curl down. Z is a stretch, so move slowly and come back to A.', { game: 'lava', mode: 'letters', goal: 45, title: 'Lava Row' }, { medium: REACH }),
       checkpoint('Words', [
         { kind: 'words', level: 'medium', title: 'Every letter', count: 24 },
         { kind: 'phrases', level: 'hard', title: 'Phrases', count: 7 },
@@ -157,9 +182,9 @@ const UNITS: UnitSpec[] = [
     blurb: 'Shift with the opposite hand: one pinky holds Shift while the other hand types the letter.',
     stages: [
       withTheory(theory('shift', 'Shift: the opposite-hand rule'), stage(['J', 'K', 'L', 'H', 'U', 'I', 'O', 'P', 'Y', 'N', 'M'], 'Left Shift', 'For capitals on the right side of the keyboard, hold Left Shift with your left pinky.',
-        { game: 'balloon', mode: 'letters', goal: 35, title: 'Balloon Pop' }, { label: '⇧ J K L' })),
+        { game: 'balloon', mode: 'letters', goal: 35, title: 'Balloon Pop' }, { label: '⇧ J K L', medium: { title: 'mixed case' }, hard: { title: 'speed' } })),
       stage(['F', 'D', 'S', 'A', 'G', 'R', 'E', 'W', 'Q', 'T', 'V', 'C', 'X', 'Z', 'B'], 'Right Shift', 'For capitals on the left side of the keyboard, hold Right Shift with your right pinky.',
-        { game: 'mole', mode: 'letters', goal: 40, title: 'Mole Patrol' }, { label: 'A S D ⇧' }),
+        { game: 'mole', mode: 'letters', goal: 40, title: 'Mole Patrol' }, { label: 'A S D ⇧', medium: { title: 'mixed case' }, hard: { title: 'speed' } }),
       checkpoint('Sentences', [
         { kind: 'sentences', level: 'medium', bank: 'SENTENCES', title: 'Sentences', count: 3 },
         { kind: 'sentences', level: 'hard', bank: 'SENTENCES', title: 'More sentences', count: 4 },
@@ -170,11 +195,10 @@ const UNITS: UnitSpec[] = [
   },
   {
     id: 'num', title: 'Numbers', goal: 14,
-    blurb: 'The number row is a long reach. Go slowly and return to home row after each digit.',
+    blurb: 'The number row is a long reach. Hold an anchor key while you reach so your hand stays home.',
     stages: [
       withTheory(theory('numbers', 'The number row'), stage(['1', '2', '3'], '1 2 3', 'Reach two rows up: pinky → 1, ring → 2, middle → 3.', { game: 'balloon', mode: 'letters', goal: 30, title: 'Balloon Pop' })),
       stage(['4', '5'], '4 and 5', 'Both belong to your left index finger.', { game: 'mole', mode: 'letters', goal: 30, title: 'Mole Patrol' }),
-      checkpoint('Check', [review('1 to 5 review', 26)]),
       stage(['6', '7'], '6 and 7', 'Both belong to your right index finger.', { game: 'meteor', mode: 'letters', goal: 35, title: 'Meteor Shield' }),
       stage(['8', '9', '0'], '8 9 0', 'Middle → 8, ring → 9, pinky → 0.', { game: 'balloon', mode: 'letters', goal: 40, title: 'Balloon Pop' }),
       checkpoint('Final', [
@@ -188,9 +212,9 @@ const UNITS: UnitSpec[] = [
     id: 'punct', title: 'Punctuation', goal: 18,
     blurb: 'Quotes, questions and exclamations: the small keys that make writing sound like you.',
     stages: [
-      withTheory(theory('symbols', 'Punctuation and symbols'), stage(["'", '"'], "' and \"", 'Right pinky, one key right of ;. Add Left Shift for the double quote.', { game: 'meteor', mode: 'words', goal: 20, title: 'Meteor Shield' })),
-      stage(['?', '!'], '? and !', '? is Shift + /. ! is Shift + 1.', { game: 'balloon', mode: 'words', goal: 20, title: 'Balloon Pop' }),
-      stage(['-', ':'], '- and :', 'Dash is a right pinky reach up. Colon is Shift + ;.', { game: 'mole', mode: 'words', goal: 18, title: 'Mole Patrol' }),
+      withTheory(theory('symbols', 'Punctuation and symbols'), stage(["'", '"'], "' and \"", 'Right pinky, one key right of ;. Add Left Shift for the double quote.', { game: 'meteor', mode: 'words', goal: 20, title: 'Meteor Shield' }, { hard: { title: 'in sentences' } })),
+      stage(['?', '!'], '? and !', '? is Shift + /. ! is Shift + 1.', { game: 'balloon', mode: 'words', goal: 20, title: 'Balloon Pop' }, { hard: { title: 'in sentences' } }),
+      stage(['-', ':'], '- and :', 'Dash is a right pinky reach up. Colon is Shift + ;.', { game: 'mole', mode: 'words', goal: 18, title: 'Mole Patrol' }, { hard: { title: 'in sentences' } }),
       checkpoint('Final', [
         { kind: 'sentences', level: 'hard', bank: 'PUNCT_SENTENCES', title: 'Dialogue', count: 5 },
         test('Punctuation test', 30),
@@ -235,17 +259,18 @@ export const lessons: Lesson[] = [];
     const unit: Unit = { id: u.id, n: ui + 1, title: u.title, blurb: u.blurb, goal: u.goal, lessons: [], stages: [] };
     const unitKeys: string[] = [];
     const seen = new Set<string>();
-    u.stages.forEach((st, si) => {
+    u.stages.forEach((st) => {
       const stg: Stage = { name: st.name, checkpoint: !!st.checkpoint, lessons: [] };
       let stageKeys: string[] = [];
       st.items.forEach((it) => {
         if (it.keys && it.kind === 'new' && !it.noIntro) it.keys.forEach((k) => { allowed.add(k); unitKeys.push(k); });
         if (it.keys) stageKeys = it.keys;
         const level = it.level || 'medium';
-        const base = REQ[level];
+        const base = REQ[it.variant === 'anchor' ? 'anchor' : level];
         const req: Req = { acc: base.acc, reps: base.reps, wpm: base.wpm ? Math.max(4, Math.round(base.wpm * u.goal)) : 0 };
         let id = `${u.id}-${slug(it.title)}`;
-        if (it.kind === 'game') id = `${u.id}-s${si + 1}-${it.level}-${it.game}`;
+        // games are named after their stage, so reordering stages never hands a record to a different game
+        if (it.kind === 'game') id = `${u.id}-${slug(st.name)}-${it.level}-${it.game}`;
         while (seen.has(id)) id += '-b';
         seen.add(id);
         const L: Lesson = Object.assign({}, it, {
@@ -386,12 +411,27 @@ function genPractice(L: Lesson) {
   if (letters.length) {
     const older = olderKeys(L, letters);
     const digits = letters.every(isDigit);
-    if (L.variant === 'rhythm' || !older.length) {
+    if (L.variant === 'alt' && letters.length === 2) {
+      // F J: switch hands on every key, then longer runs with a steady rhythm
+      const [a, b] = letters;
+      for (let i = 0; i < 14; i++) g.push(pick([`${a}${b}${a}`, `${b}${a}${b}`, `${a}${b}${a}${b}`, `${b}${a}${b}${a}`, `${a}${b}${b}${a}`, `${b}${a}${a}${b}`]));
+      for (let i = 0; i < 12; i++) g.push(group(letters, randInt(4, 6)));
+    } else if (L.variant === 'rhythm' || !older.length) {
       // nothing older to mix with yet (F and J): longer groups, steady rhythm
       const n = hard ? 32 : 26;
       for (let i = 0; i < n; i++) g.push(group(letters, hard ? randInt(4, 7) : randInt(3, 5)));
     } else {
       const n = hard ? 18 : 20;
+      if (L.variant === 'reach') {
+        // reach and return: leave home, tap the new key, land back on home (ded kik frf)
+        const homes = letters.filter((k) => homeOf(k) && homeOf(k) !== k && L.allowed.has(homeOf(k)));
+        homes.forEach((k) => g.push(`${homeOf(k)}${k}${homeOf(k)}`));
+        for (let i = 0; i < 10 && homes.length; i++) {
+          const k = pick(homes);
+          const h = homeOf(k);
+          g.push(pick([`${h}${k}${h}`, `${h}${k}${h}${k}`, `${k}${h}${k}`, `${h}${h}${k}${h}`]));
+        }
+      }
       for (let i = 0; i < n; i++) g.push(mixGroup(letters, older, hard ? randInt(4, 6) : randInt(3, 5), hard ? 0.5 : 0.6));
       if (!digits) {
         const ws = wordPool(L).filter((w) => letters.some((k) => w.includes(k)));
@@ -407,7 +447,64 @@ function genPractice(L: Lesson) {
     const bank = W.PUNCT_SENTENCES.filter((s) => [...s].every((ch) => L.allowed.has(ch)) && punct.some((p) => s.includes(p)));
     sample(bank, Math.min(2, bank.length)).forEach((s) => g.push(s));
   }
-  return shuffle(g).join(' ');
+  // reach drills start with one slow reach per new key, then everything is mixed
+  const head = L.variant === 'reach' ? letters.filter((k) => homeOf(k) && homeOf(k) !== k && L.allowed.has(homeOf(k))).length : 0;
+  return g.slice(0, head).concat(shuffle(g.slice(head))).join(' ');
+}
+
+/* The home key a finger rests on (d for e and c, j for u, y, m…). */
+const HOME_OF: Record<string, string> = { lp: 'a', lr: 's', lm: 'd', li: 'f', ri: 'j', rm: 'k', rr: 'l', rp: ';' };
+function homeOf(k: string) { return HOME_OF[FINGER[k] as string] || ''; }
+
+/* Hard twist: anchor hold. Hold J down while you type, then hold F. The held key pins your hand to the home row,
+   so only the finger that types can move. Keys that belong to the held finger are left out (it is busy). */
+function genAnchor(L: Lesson): Built {
+  const keys = L.focus || L.stageKeys;
+  const { letters } = split(keys);
+  if (!letters.length) return { text: genPractice(Object.assign({}, L, { variant: undefined })), anchors: [] };
+  const digits = letters.every(isDigit);
+  const family = [...L.allowed].filter((c) => (digits ? isDigit(c) : letterish(c)));
+  const pool = digits ? [] : wordPool(L);
+  const segs: { key: string; text: string }[] = [];
+  for (const anchor of ['j', 'f']) {
+    const busy = FINGER[anchor];
+    const ok = (c: string) => FINGER[c] !== busy;
+    const nk = letters.filter(ok);
+    if (!nk.length) continue;
+    const older = family.filter((c) => ok(c) && !letters.includes(c));
+    const g: string[] = [];
+    for (let i = 0; i < 13; i++) g.push(mixGroup(nk, older, randInt(3, 5), older.length ? 0.55 : 1));
+    const ws = pool.filter((w) => [...w].every(ok) && nk.some((k) => w.includes(k)));
+    if (ws.length >= 3) sample(ws, Math.min(5, ws.length)).forEach((w) => g.push(w));
+    segs.push({ key: anchor, text: shuffle(g).join(' ') });
+  }
+  const anchors: Anchor[] = [];
+  let text = '';
+  segs.forEach((sg, i) => {
+    if (i) text += ' ';
+    anchors.push({ from: text.length, to: text.length + sg.text.length, key: sg.key });
+    text += sg.text;
+  });
+  return { text, anchors };
+}
+
+/* Final: the stage's keys under pressure, mixed with everything learned so far. No keyboard, 3 strikes. */
+function genFinal(L: Lesson) {
+  const keys = L.focus || L.stageKeys;
+  const { letters, punct, caps } = split(keys);
+  if (caps.length) return genCapsDrill(L, caps, 'hard');
+  if (!letters.length) return genPractice(Object.assign({}, L, { level: 'hard' }));
+  const n = L.count || 22;
+  const older = olderKeys(L, letters);
+  const g: string[] = [];
+  const ws = letters.every(isDigit) ? [] : wordPool(L).filter((w) => letters.some((k) => w.includes(k)));
+  const wordShare = ws.length >= 6 ? 0.45 : 0;
+  for (let i = 0; i < n; i++) {
+    if (Math.random() < wordShare) g.push(pick(ws));
+    else g.push(older.length ? mixGroup(letters, older, randInt(4, 6), 0.5) : group(letters, randInt(4, 7)));
+  }
+  punct.forEach((p) => { for (let i = 0; i < 4; i++) g[randInt(0, g.length - 1)] = attach(p, L); });
+  return g.join(' ');
 }
 
 function genCapsDrill(L: Lesson, capsKeys: string[], level: string) {
@@ -487,6 +584,7 @@ export function text(L: Lesson) {
   switch (L.kind) {
     case 'new': return genBasic(L);
     case 'practice': return genPractice(L);
+    case 'final': return genFinal(L);
     case 'review': case 'test': return genReview(L);
     case 'words': return genWords(L);
     case 'phrases': return genPhrases(L);
@@ -494,6 +592,12 @@ export function text(L: Lesson) {
     case 'paragraph': return W.PARAGRAPHS[L.p as number] || W.PARAGRAPHS[0];
     default: return '';
   }
+}
+
+/* Text plus any anchor-hold stretches. Lessons call this; fresh text on every attempt. */
+export function build(L: Lesson): Built {
+  if (L.kind === 'practice' && L.variant === 'anchor') return genAnchor(L);
+  return { text: text(L), anchors: [] };
 }
 
 /* Text for a race against the rival. */
@@ -525,15 +629,35 @@ export function gameConfig(L: Lesson): GameConfig {
   const older = [...L.allowed].filter((c) => (digits ? isDigit(c) : letterish(c)) && !stageK.includes(c) && !unitK.includes(c));
   let chars = stageK.concat(stageK, stageK, unitK, unitK, older);
   if (!chars.length) chars = [...L.allowed].filter(letterish);
+  let words = wordPool(L);
+  let mode = L.mode as string;
+  if (L.game === 'lava') {
+    // the home row is lava: targets only use keys off the home row, and words never need a home key
+    const off = (c: string) => !HOME_ROW.includes(c.toLowerCase());
+    chars = chars.filter(off);
+    words = words.filter((w) => [...w].every(off));
+    if (words.length < 8) mode = 'letters';
+  }
   return {
-    game: L.game as string, mode: L.mode as string, chars, words: wordPool(L), goal: L.goal || 0, req: L.req,
+    game: L.game as string, mode, chars, words, goal: L.goal || 0, req: L.req,
     rival: L.rival, text: L.game === 'race' ? () => raceText(L) : null, key: L.id,
   };
 }
 
 /* ---------- Progress helpers ---------- */
 export const cleanRuns = (L: Lesson) => { const r = store.lesson(L.id); return r ? r.clean || 0 : 0; };
-export const passed = (L: Lesson) => cleanRuns(L) >= L.req.reps;
+/* Progress from the earlier course layout: a unit whose final race was won there counts as finished here,
+   so a restructure never sends anyone back to F and J. Its lessons stay open to practise. */
+const LEGACY_FINALS: Record<string, string> = {
+  home: 'home-s10-boss-race', top: 'top-s9-boss-race', bottom: 'bottom-s9-boss-race',
+  caps: 'caps-s4-boss-race', num: 'num-s6-boss-race', punct: 'punct-s4-boss-race',
+};
+function unitFinished(u: Unit) {
+  const last = u.lessons[u.lessons.length - 1];
+  const legacy = LEGACY_FINALS[u.id] ? store.lesson(LEGACY_FINALS[u.id]) : null;
+  return cleanRuns(last) >= last.req.reps || !!(legacy && legacy.clean >= 1);
+}
+export const passed = (L: Lesson) => cleanRuns(L) >= L.req.reps || (!L.free && unitFinished(L.unit));
 export const isUnlocked = (L: Lesson) => !!L.free || store.settings().unlockAll || L.index === 0 || passed(L) || passed(lessons[L.index - 1]);
 export function current() { return lessons.find((x) => !passed(x)) || lessons[lessons.length - 1]; }
 export const route = (L: Lesson) => (L.kind === 'game' ? `/play/${L.id}` : `/lesson/${L.id}`);

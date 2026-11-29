@@ -13,6 +13,8 @@ export interface GameLogEntry {
   score?: number; hits?: number; wpm?: number; acc: number; result: string; t: number;
 }
 export interface GamePrefs { set: string; mode: string; wpm: string }
+export interface TestPrefs { mode: 'time' | 'words'; time: number; words: number; punct: boolean; nums: boolean }
+export interface TestEntry { key: string; wpm: number; raw: number; acc: number; consistency: number; seconds: number; t: number }
 export interface Settings { sound: boolean; music: boolean; volume: number; hands: boolean; unlockAll: boolean }
 
 interface Data {
@@ -22,6 +24,9 @@ interface Data {
   gamePrefs: Record<string, GamePrefs>;
   keys: KeyStats;
   history: HistoryEntry[];
+  tests: TestEntry[];
+  testBest: Record<string, number>;
+  testPrefs: TestPrefs;
   seconds: number;
   xp: number;
   days: Record<string, number>;
@@ -35,6 +40,9 @@ const defaults = (): Data => ({
   gamePrefs: {}, // game -> last picked { set, mode, wpm } on the Games tab
   keys: {},      // char -> { h: hits, m: misses }
   history: [],   // [{ id, wpm, acc, stars, t }]
+  tests: [],     // typing test results
+  testBest: {},  // test key ('time 30', 'words 25 · punctuation') -> best wpm
+  testPrefs: { mode: 'time', time: 30, words: 25, punct: false, nums: false },
   seconds: 0,
   xp: 0,
   days: {},      // 'YYYY-MM-DD' -> xp earned that day (drives the streak + daily goal)
@@ -163,6 +171,22 @@ export const store = {
   },
   gamePrefs: (game: string): GamePrefs | null => data.gamePrefs[game] || null,
   setGamePrefs(game: string, p: GamePrefs) { data.gamePrefs[game] = p; save(); },
+
+  /* Typing test: save a result, return whether it is a new personal best for that test. */
+  testBest: (key: string) => data.testBest[key] || 0,
+  recordTest(e: Omit<TestEntry, 't'>) {
+    data.tests.push(Object.assign({ t: Date.now() }, e));
+    if (data.tests.length > 200) data.tests.splice(0, data.tests.length - 200);
+    data.seconds += Math.round(e.seconds);
+    const prev = data.testBest[e.key] || 0;
+    const best = e.wpm > prev;
+    if (best) data.testBest[e.key] = e.wpm;
+    const xp = addXPRaw(Math.min(10, 3 + Math.floor(e.seconds / 15)));
+    save();
+    return { best, prev, xp };
+  },
+  testPrefs: () => data.testPrefs,
+  setTestPrefs(p: TestPrefs) { data.testPrefs = p; save(); },
 
   reset() {
     const settings = data.settings;

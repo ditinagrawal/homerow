@@ -6,11 +6,12 @@ Built with React 19, TypeScript and Vite (with the React Compiler). No backend: 
 
 ## What's inside
 
-- **161 lessons in 7 units**: home row, top row, bottom row, capitals, numbers, punctuation, speed.
-- **Staged learning**: every new key pair goes *Theory → Basic → Medium → Hard → Gate game*. Basic, Medium and Hard each need 2 clean runs (runs that meet the accuracy and speed bar).
-- **13 theory chapters** with animated explainers and a quiz you must get fully right: posture, home row, eyes on the screen, accuracy vs speed, reaching, finger zones, the Shift rule, numbers, symbols, rhythm, and healthy typing habits.
-- **Revision built in**: review lessons weighted toward your most-missed keys, a unit test and a boss race at the end of each unit, and a "Revise weak keys" drill you can open at any time.
-- **Four games**: Balloon Pop, Meteor Shield, Mole Patrol and Rival Race. Wrong keys cost half a heart, so you can't win by mashing.
+- **166 lessons in 7 units**: home row, top row, bottom row, capitals, numbers, punctuation, speed.
+- **A five-step ladder for every key pair**, each step harder in a different way: *Basic* (only the new keys) → *Medium* (mixed with every key learned so far; reach-and-return drills like `ded kik` on the top and bottom rows) → *Hard* (the **anchor hold**: keep J held down while you type, then F, so your hand can't drift) → *Test* (a game you must win) → *Final* (no on-screen keyboard or hints, and the 3rd mistake ends the run). Basic, Medium and Hard each need 2 clean runs.
+- **Theory chapters** with animated explainers and a quiz you must get fully right: posture, home row, eyes on the screen, accuracy vs speed, reaching (and "light fingers": lift before you reach), finger zones, the Shift rule, numbers, symbols, rhythm, and healthy typing habits.
+- **Revision built in**: a unit test and a boss race at the end of each unit, and a "Revise weak keys" drill you can open at any time.
+- **Five games**: Balloon Pop, Meteor Shield, Mole Patrol, Rival Race and **Lava Row**, where the home row is lava: rocks fall above their own key's column, and pressing any home key (even by accident while reaching) burns a whole heart. Every top-row test is Lava Row. Wrong keys cost half a heart, so you can't win by mashing.
+- **Typing test** (`/test`): time (15/30/60/120 s) or word-count (10/25/50/100) runs on common English words, with optional punctuation and numbers. Scored like the big typing sites (wpm, raw, per-keystroke accuracy, consistency, character breakdown), with a speed chart and a personal best per test.
 - **Motivation**: XP, a daily goal, a day streak, stars, and a progress page with a speed chart and a heatmap of the keys you miss.
 
 ## Run it locally
@@ -33,7 +34,7 @@ npm works too (`npm install`, `npm run dev`).
 
 `bun run build` produces a static site in `dist/`. Upload that folder to any static host.
 
-The app uses clean URLs (`/games`, `/progress`, `/lesson/<id>`, `/play/<game>`), so refreshing a deep link needs the host to hand that path back to the app. Two ways this works:
+The app uses clean URLs (`/games`, `/test`, `/progress`, `/lesson/<id>`, `/play/<game>`), so refreshing a deep link needs the host to hand that path back to the app. Two ways this works:
 
 1. **`public/404.html` (works out of the box)**: hosts that serve `404.html` for missing paths (GitHub Pages, Netlify, Cloudflare Pages) load it, it remembers the route, jumps to the app, and the app puts the clean URL back.
 2. **A SPA rewrite (cleaner, no bounce)**: tell the host to serve `index.html` for every path.
