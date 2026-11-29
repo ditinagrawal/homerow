@@ -146,7 +146,7 @@ export function GameScreen({ cfg }: { cfg: GameConfig }) {
               {(scene.rules || []).map((r, i) => <div key={i} className="how-hot"><kbd>{i ? '↑' : '♨'}</kbd><span>{r}</span></div>)}
               <div><kbd>♥</kbd><span>{scene.loseText()}</span></div>
               <div><kbd>✗</kbd><span>Every wrong key costs half a heart. No guessing, no mashing.</span></div>
-              {cfg.tuned?.length ? <div className="how-tuned"><kbd>◎</kbd><span><b>Tuned to you:</b> {cfg.tuned.map((k) => (k === ';' ? ';' : k.toUpperCase())).join(' ')} {cfg.tuned.length === 1 ? 'falls' : 'fall'} as often as the new keys, because you have been missing {cfg.tuned.length === 1 ? 'it' : 'them'}.</span></div> : null}
+              {cfg.tuned?.length ? <div className="how-tuned"><kbd>◎</kbd><span><b>Tuned to you:</b> {cfg.tuned.map((k) => (k === ';' ? ';' : k.toUpperCase())).join(' ')} {cfg.tuned.length === 1 ? 'comes' : 'come'} up more often: {cfg.tuned.length === 1 ? 'it is your most-missed key' : 'they are your most-missed keys'} from earlier levels.</span></div> : null}
               {cfg.goal ? <div><kbd>★</kbd><span><b>To pass:</b> {scene.goalText(cfg.goal)} without running out of hearts, with {cfg.req?.acc}%+ accuracy.</span></div> : null}
               <div><kbd>esc</kbd><span>Pause any time.</span></div>
             </div>

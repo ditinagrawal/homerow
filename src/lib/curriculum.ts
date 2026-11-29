@@ -352,9 +352,10 @@ function sample<T>(arr: T[], n: number): T[] {
   }
   return out;
 }
-/* Pick a key, leaning hard toward the ones you have been missing lately (10% misses ≈ 3× as often). */
+/* Pick a key at random. Your weak keys (if any of these are) come up a bit more often; the rest are even. */
 function weightedPicker(keys: string[]) {
-  const w = keys.map((k) => 1 + store.weakness(k) * 20);
+  const weak = new Set(weakKeys(keys));
+  const w = keys.map((k) => (weak.has(k) ? 2.5 : 1));
   const total = w.reduce((a, b) => a + b, 0);
   return () => {
     let r = Math.random() * total;
@@ -401,15 +402,10 @@ function olderKeys(L: Lesson, keys: string[]) {
 }
 
 /* ---------- Adapting to you ---------- */
-const WEAK_MIN = 0.04; // a key missed less often than this isn't a weak key
-/* The keys among `keys` you have been missing most lately, worst first. */
-export function weakKeys(keys: string[], n = 3) {
-  return keys
-    .map((k) => [k, store.weakness(k)] as const)
-    .filter(([, w]) => w >= WEAK_MIN)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, n)
-    .map(([k]) => k);
+/* The keys among `keys` that your stats say are clearly weak, worst first (same ranking as the Progress page).
+   Often none: then the lesson is a plain random mix. */
+export function weakKeys(keys: string[], n = 2) {
+  return store.trickyKeys().filter((t) => t.weak && keys.includes(t.ch)).slice(0, n).map((t) => t.ch);
 }
 /* Short groups that pair a weak old key with the new keys (a e a, ;i;i), so the weak key gets fixed
    in the new context instead of in isolation. */
@@ -501,7 +497,7 @@ function genPractice(L: Lesson) {
       for (let i = 0; i < n; i++) g.push(mixGroup(letters, older, hard ? randInt(4, 6) : randInt(3, 5), hard ? 0.5 : 0.6));
       // the old keys you keep missing, drilled right next to the new ones
       const weak = tunedFor(L);
-      g.push(...weakDrills(letters, weak, weak.length ? (hard ? 5 : 6) : 0));
+      g.push(...weakDrills(letters, weak, weak.length ? (hard ? 3 : 4) : 0));
       if (!digits) {
         const ws = wordPool(L).filter((w) => letters.some((k) => w.includes(k)));
         const m = Math.min(hard ? 16 : 6, ws.length);
@@ -522,10 +518,10 @@ function genPractice(L: Lesson) {
   return g.slice(0, head).concat(shuffle(g.slice(head))).join(' ');
 }
 
-/* n words from ws, about half of them carrying a weak key when there are enough. */
+/* n random words from ws, about a third of them carrying a weak key (if you have any). */
 function leanWords(ws: string[], weak: string[], n: number) {
   const hit = weak.length ? ws.filter((w) => weak.some((k) => w.includes(k))) : [];
-  const a = hit.length >= 3 ? sample(hit, Math.ceil(n / 2)) : [];
+  const a = hit.length >= 3 ? sample(hit, Math.ceil(n / 3)) : [];
   return a.concat(sample(ws.filter((w) => !a.includes(w)), n - a.length));
 }
 
@@ -636,11 +632,11 @@ function genFinal(L: Lesson) {
   const weak = tunedFor(L);
   const weakWs = ws.filter((w) => weak.some((k) => w.includes(k)));
   for (let i = 0; i < n; i++) {
-    if (Math.random() < wordShare) g.push(pick(weakWs.length >= 3 && Math.random() < 0.5 ? weakWs : ws));
+    if (Math.random() < wordShare) g.push(pick(weakWs.length >= 3 && Math.random() < 0.3 ? weakWs : ws));
     else g.push(older.length ? mixGroup(letters, older, randInt(4, 6), 0.5) : group(letters, randInt(4, 7)));
   }
   // a few spots go to the old keys you keep missing, paired with the new ones
-  weakDrills(letters, weak, weak.length ? 4 : 0).forEach((d) => { g[randInt(0, g.length - 1)] = d; });
+  weakDrills(letters, weak, weak.length ? 3 : 0).forEach((d) => { g[randInt(0, g.length - 1)] = d; });
   punct.forEach((p) => { for (let i = 0; i < 4; i++) g[randInt(0, g.length - 1)] = attach(p, L); });
   return g.join(' ');
 }
@@ -775,7 +771,7 @@ export function gameConfig(L: Lesson): GameConfig {
   // and the older keys you keep missing fall as often as the new ones.
   const { stageK, unitK, older, off } = gameKeys(L);
   const tuned = L.level === 'gate' ? tunedFor(L) : [];
-  let chars = stageK.concat(stageK, stageK, unitK, unitK, older, tuned, tuned, tuned);
+  let chars = stageK.concat(stageK, stageK, unitK, unitK, older, tuned, tuned);
   if (!chars.length) chars = [...L.allowed].filter(letterish).filter(off);
   let words = wordPool(L);
   let mode = L.mode as string;
@@ -816,7 +812,7 @@ export function weakLesson(): Lesson {
   const weakL: Lesson = Object.assign({}, base, {
     id: 'weak', kind: 'review', level: 'review', levelLabel: 'Revision', title: 'Weak keys revision', label: 'Weak keys',
     count: 34, req: { acc: 96, wpm: 0, reps: 1 }, free: true, index: -1,
-    unitKeys: [...base.allowed].filter((c) => c !== ' ').sort((a, b) => store.weakness(b) - store.weakness(a)).slice(0, 8),
+    unitKeys: store.trickyKeys().filter((t) => base.allowed.has(t.ch)).slice(0, 8).map((t) => t.ch),
   });
   if (!weakL.unitKeys.length) weakL.unitKeys = ['f', 'j'];
   return weakL;

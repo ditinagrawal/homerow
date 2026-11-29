@@ -123,7 +123,7 @@ function Tuned({ keys, className = '' }: { keys: string[]; className?: string })
   return (
     <div className={`tuned ${className}`}>
       <span className="tuned-tag">Tuned to you</span>
-      <span>Extra {keys.map((k) => <kbd key={k}>{keyName(k)}</kbd>)}: the older {keys.length === 1 ? 'key' : 'keys'} you have been missing lately.</span>
+      <span>Extra {keys.map((k) => <kbd key={k}>{keyName(k)}</kbd>)}: your most-missed {keys.length === 1 ? 'key' : 'keys'} from earlier levels, the same as on Progress.</span>
     </div>
   );
 }

@@ -99,7 +99,7 @@ function Popover({ L }: { L: Lesson }) {
       <h3>{L.title}</h3>
       <p>{describe(L)}</p>
       <p className="req-line"><b>To pass:</b> {C.reqText(L)}</p>
-      {tuned.length > 0 && <p className="req-line ppop-tuned"><b>Tuned to you:</b> extra {tuned.map((k) => <kbd key={k}>{k === ';' ? ';' : k.toUpperCase()}</kbd>)}, the older keys you have been missing.</p>}
+      {tuned.length > 0 && <p className="req-line ppop-tuned"><b>Tuned to you:</b> extra {tuned.map((k) => <kbd key={k}>{k === ';' ? ';' : k.toUpperCase()}</kbd>)}, your most-missed {tuned.length === 1 ? 'key' : 'keys'} from earlier levels (see Progress).</p>}
       {L.req.reps > 1 && (
         <div className="reps reps--left">
           {Array.from({ length: L.req.reps }, (_, i) => <span key={i} className={i < clean ? 'on' : ''} />)}
@@ -482,11 +482,8 @@ function ProgressTab() {
     try { sessionStorage.setItem('homerow:rtab', id); } catch { /* ignore */ }
   };
 
-  const keys = Object.keys(data.keys)
-    .map((ch) => ({ ch, ...data.keys[ch], rate: data.keys[ch].m / Math.max(1, data.keys[ch].h + data.keys[ch].m) }))
-    .filter((k) => k.h + k.m >= 5 && k.m > 0)
-    .sort((a, b) => b.rate - a.rate)
-    .slice(0, 6);
+  // the same ranking the lessons use to pick what to drill
+  const keys = store.trickyKeys().slice(0, 6);
 
   const gameRows = (data.gameLog || []).slice(-10).reverse().map((g, i) => {
     const L = g.lesson ? C.byId(g.lesson) : null;

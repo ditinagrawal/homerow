@@ -23,8 +23,6 @@ interface Data {
   gameLog: GameLogEntry[];
   gamePrefs: Record<string, GamePrefs>;
   keys: KeyStats;
-  /* Per-key hits and misses where older runs fade out, so "weak keys" means weak lately. */
-  recent: KeyStats;
   history: HistoryEntry[];
   tests: TestEntry[];
   testBest: Record<string, number>;
@@ -41,7 +39,6 @@ const defaults = (): Data => ({
   gameLog: [],   // [{ game, mode, set, rival, lesson, score, hits, wpm, acc, result, t }]
   gamePrefs: {}, // game -> last picked { set, mode, wpm } on the Games tab
   keys: {},      // char -> { h: hits, m: misses }
-  recent: {},    // char -> { h, m }, each run that types the key shrinks its older counts
   history: [],   // [{ id, wpm, acc, stars, t }]
   tests: [],     // typing test results
   testBest: {},  // test key ('time 30', 'words 25 · punctuation') -> best wpm
@@ -52,7 +49,15 @@ const defaults = (): Data => ({
   settings: { sound: true, music: true, volume: 0.7, hands: true, unlockAll: false },
 });
 
-const RECENT_FADE = 0.7;
+/* Tricky keys: a key needs this many presses before its miss rate means anything, and its rate is pulled toward
+   your overall average by PRIOR imaginary presses, so 1 miss in 6 presses doesn't outrank 30 misses in 300. */
+const MIN_PRESSES = 10;
+const PRIOR = 20;
+/* A key is weak enough for the lessons to drill it when it is this much worse than your average (and missed 2+ times). */
+const WEAK_RATIO = 1.4;
+const WEAK_FLOOR = 0.03;
+
+export interface TrickyKey { ch: string; h: number; m: number; rate: number; score: number; weak: boolean }
 
 let data = defaults();
 try {
@@ -122,19 +127,23 @@ export const store = {
     };
   },
 
-  /* Miss rate per character, for the adaptive review lessons. */
-  missRate(ch: string) {
-    const k = data.keys[ch];
-    if (!k || k.h + k.m < 4) return 0;
-    return k.m / (k.h + k.m);
-  },
-
-  /* How weak a key is lately (0-1): the recent miss rate, or the all-time one until there is recent data.
-     The adaptive lessons lean on the keys where this is highest. */
-  weakness(ch: string) {
-    const r = data.recent[ch];
-    if (r && r.h + r.m >= 5) return r.m / (r.h + r.m);
-    return store.missRate(ch);
+  /* Your missed keys, worst first. The one ranking behind both the Progress page's "Tricky keys" and the lessons
+     that adapt to you, so they always agree. `weak` marks the keys clearly worse than your own average:
+     only those get extra practice. Everything else stays a plain random mix. */
+  trickyKeys(): TrickyKey[] {
+    const all = Object.keys(data.keys).filter((ch) => ch !== ' ');
+    let h = 0, m = 0;
+    all.forEach((ch) => { h += data.keys[ch].h; m += data.keys[ch].m; });
+    const avg = h + m ? m / (h + m) : 0;
+    return all
+      .map((ch) => {
+        const k = data.keys[ch];
+        const n = k.h + k.m;
+        const score = (k.m + PRIOR * avg) / (n + PRIOR);
+        return { ch, h: k.h, m: k.m, rate: n ? k.m / n : 0, score, weak: k.m >= 2 && score >= Math.max(WEAK_FLOOR, avg * WEAK_RATIO) };
+      })
+      .filter((k) => k.h + k.m >= MIN_PRESSES && k.m > 0)
+      .sort((a, b) => b.score - a.score);
   },
 
   recordKeys(map: KeyStats) {
@@ -142,10 +151,6 @@ export const store = {
       const k = data.keys[ch] || (data.keys[ch] = { h: 0, m: 0 });
       k.h += map[ch].h;
       k.m += map[ch].m;
-      // older runs count for less each time the key comes up again
-      const r = data.recent[ch] || (data.recent[ch] = { h: 0, m: 0 });
-      r.h = r.h * RECENT_FADE + map[ch].h;
-      r.m = r.m * RECENT_FADE + map[ch].m;
     });
     save();
   },
