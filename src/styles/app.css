@@ -1373,6 +1373,7 @@ input[type="range"] { accent-color: var(--color-accent-2-deep); width: 150px; }
 .anchor-bar.is-up b { color: var(--color-accent-3-deep); }
 .anchor-bar.is-held { background: oklch(94% 0.05 150); box-shadow: 0 3px 0 0 oklch(82% 0.08 150); }
 .cap--sm { --cap: 32px; }
+.cap--md { --cap: 60px; }
 
 /* ---------- Finals: strikes + no keyboard ---------- */
 .live-strikes b { display: flex; justify-content: center; gap: 4px; font-family: var(--font-display); }

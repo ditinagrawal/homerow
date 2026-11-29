@@ -114,11 +114,12 @@ function TwistIntro({ L, anchors, onStart }: { L: Lesson; anchors: Anchor[]; onS
         ? <>
             <div className="keys-row">{order.map((k, i) => {
               const ki = info(k);
-              return <div key={k} className="key-intro"><span className={`cap cap--lg f-${ki.finger}`}>{keyName(k)}</span><span>{i === 0 ? 'hold first' : 'then hold'} · {ki.fingerName}</span></div>;
+              return <div key={k} className="key-intro"><span className={`cap ${order.length > 2 ? 'cap--md' : 'cap--lg'} f-${ki.finger}`}>{keyName(k)}</span><span>{i === 0 ? 'hold first' : 'then'} · {ki.fingerName.replace(' finger', '')}</span></div>;
             })}</div>
             <div className="how how--left">
               <div><kbd>1</kbd><span>Press <b>{keyName(order[0])}</b> and keep it held down. Type the text with your other fingers.</span></div>
-              {order[1] && <div><kbd>2</kbd><span>Halfway through, the anchor moves: let go, then hold <b>{keyName(order[1])}</b>.</span></div>}
+              {order.length > 1 && <div><kbd>2</kbd><span>The anchor moves {order.length === 2 ? 'halfway through' : `${order.length - 1} times`}: let go, then hold {order.slice(1).map((k, i) => <span key={k}>{i ? ', then ' : ''}<b>{keyName(k)}</b></span>)}.</span></div>}
+              <div><kbd>?</kbd><span>The anchor keys are random every attempt, so every finger learns to stay home.</span></div>
               <div><kbd>✗</kbd><span>Typing while the anchor is up counts as a mistake. The held key keeps your hand on the home row, so only the reaching finger moves.</span></div>
             </div>
           </>

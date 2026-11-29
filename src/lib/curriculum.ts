@@ -456,8 +456,35 @@ function genPractice(L: Lesson) {
 const HOME_OF: Record<string, string> = { lp: 'a', lr: 's', lm: 'd', li: 'f', ri: 'j', rm: 'k', rr: 'l', rp: ';' };
 function homeOf(k: string) { return HOME_OF[FINGER[k] as string] || ''; }
 
-/* Hard twist: anchor hold. Hold J down while you type, then hold F. The held key pins your hand to the home row,
-   so only the finger that types can move. Keys that belong to the held finger are left out (it is busy). */
+/* Pick the anchors for one attempt: random home-row keys you have already learned, a different finger each time,
+   so every finger learns to stay put while its neighbours move. Prefers keys that are not this stage's new keys
+   (those need typing), and makes sure every new key can be typed under at least one of the anchors. */
+function pickAnchors(L: Lesson, newKeys: string[]) {
+  // where each finger rests (G and H are reaches, not resting keys)
+  const learned = [...'asdfjkl;'].filter((c) => L.allowed.has(c));
+  const usable = learned.filter((a) => newKeys.some((k) => FINGER[k] !== FINGER[a])); // leaves a new key to type
+  const others = usable.filter((a) => !newKeys.includes(a));
+  const pool = others.length >= 3 ? others : usable;
+  const want = Math.min(pool.length >= 4 ? 3 : 2, pool.length);
+  let best: string[] = [];
+  for (let tries = 0; tries < 30; tries++) {
+    const pick: string[] = [];
+    for (const a of shuffle(pool)) {
+      if (pick.length >= want) break;
+      if (pick.some((b) => FINGER[b] === FINGER[a])) continue; // a new finger each time
+      pick.push(a);
+    }
+    const covered = newKeys.every((k) => pick.some((a) => FINGER[a] !== FINGER[k]));
+    // every new key must get typed somewhere
+    if (covered && pick.length === want) return pick;
+    if (covered && pick.length > best.length) best = pick;
+  }
+  return best.length ? best : pool.slice(0, want);
+}
+
+/* Hard twist: anchor hold. Hold a home key down while you type, then the anchor moves to another one. The held key
+   pins that finger (and your hand) to the home row, so only the finger that types can move. Which keys you hold
+   is random on every attempt. Keys that belong to the held finger are left out (it is busy). */
 function genAnchor(L: Lesson): Built {
   const keys = L.focus || L.stageKeys;
   const { letters } = split(keys);
@@ -465,17 +492,19 @@ function genAnchor(L: Lesson): Built {
   const digits = letters.every(isDigit);
   const family = [...L.allowed].filter((c) => (digits ? isDigit(c) : letterish(c)));
   const pool = digits ? [] : wordPool(L);
+  const chosen = pickAnchors(L, letters);
+  const groups = chosen.length >= 3 ? 9 : 13; // about the same length whether the anchor moves once or twice
   const segs: { key: string; text: string }[] = [];
-  for (const anchor of ['j', 'f']) {
+  for (const anchor of chosen) {
     const busy = FINGER[anchor];
     const ok = (c: string) => FINGER[c] !== busy;
     const nk = letters.filter(ok);
     if (!nk.length) continue;
     const older = family.filter((c) => ok(c) && !letters.includes(c));
     const g: string[] = [];
-    for (let i = 0; i < 13; i++) g.push(mixGroup(nk, older, randInt(3, 5), older.length ? 0.55 : 1));
+    for (let i = 0; i < groups; i++) g.push(mixGroup(nk, older, randInt(3, 5), older.length ? 0.55 : 1));
     const ws = pool.filter((w) => [...w].every(ok) && nk.some((k) => w.includes(k)));
-    if (ws.length >= 3) sample(ws, Math.min(5, ws.length)).forEach((w) => g.push(w));
+    if (ws.length >= 3) sample(ws, Math.min(chosen.length >= 3 ? 4 : 5, ws.length)).forEach((w) => g.push(w));
     segs.push({ key: anchor, text: shuffle(g).join(' ') });
   }
   const anchors: Anchor[] = [];
