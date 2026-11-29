@@ -43,11 +43,12 @@ export const theory: Record<string, Chapter> = {
                <ul class="steps">
                  <li><span class="lvl lvl--theory">Theory</span> a short chapter like this one</li>
                  <li><span class="lvl lvl--basic">Basic</span> only the new keys, repeated until they feel easy</li>
-                 <li><span class="lvl lvl--medium">Medium</span> the new keys mixed with keys you know</li>
-                 <li><span class="lvl lvl--hard">Hard</span> longer and faster, with real words</li>
-                 <li><span class="lvl lvl--gate">Gate game</span> a game you must win to move on</li>
+                 <li><span class="lvl lvl--medium">Medium</span> the new keys mixed with every key you already know</li>
+                 <li><span class="lvl lvl--hard">Hard</span> a twist: hold an <b>anchor key</b> down while you type, so your hand cannot drift</li>
+                 <li><span class="lvl lvl--gate">Test game</span> a game you must win to move on</li>
+                 <li><span class="lvl lvl--final">Final</span> no keyboard on screen, and 3 mistakes ends the run</li>
                </ul>
-               <p>Lessons need <b>2 clean runs</b>: runs that hit the accuracy and speed bar. Reviews, unit tests and boss races keep older keys coming back.</p>`,
+               <p>Basic, Medium and Hard need <b>2 clean runs</b>: runs that hit the accuracy and speed bar. After the Final, those keys are yours.</p>`,
       },
       {
         title: 'House rules',
@@ -243,11 +244,20 @@ export const theory: Record<string, Chapter> = {
         body: `<p>Keyboard rows are staggered, so each finger's column slants <b>up and to the left</b>. Learn the column, not the individual key, and the top row comes quickly.</p>
                ${tip('Say the finger out loud for a few minutes: "D, E, D, E". It sounds odd but it locks the column in.')}`,
       },
+      {
+        title: 'Light fingers: lift, reach, tap, return',
+        visual: null,
+        icon: 'bolt',
+        body: `<p>If <kbd>D</kbd> fires when you aim for <kbd>E</kbd>, your finger is pushing off the home key instead of lifting. Fingers <b>hover</b> over the home row; they don't rest their weight on it.</p>
+               ${dd(['Lift the finger a little, then move it', 'Move only the finger that types', 'Tap lightly and come straight back home', 'Keep the other fingers hovering in place'], ['Press down on home keys while you wait', 'Slide the finger up the key', 'Move your whole hand to reach', 'Look down to check'])}
+               ${tip('Every top-row test is <b>Lava Row</b>: the home row is lava, and any home key you press, even by accident, burns a heart.')}`,
+      },
     ],
     quiz: [
       { q: 'Which finger types R?', options: ['Left index', 'Left middle', 'Right index'], answer: 0, why: 'R is straight up from F.' },
       { q: 'Which finger types O?', options: ['Right middle', 'Right ring', 'Right pinky'], answer: 1, why: 'O is above L, the right ring finger.' },
       { q: 'Finger columns on a keyboard slant…', options: ['Up and to the left', 'Straight up', 'Up and to the right'], answer: 0, why: 'The rows are staggered, so each column leans left as it goes up.' },
+      { q: 'You aim for E and D gets typed too. What is going wrong?', options: ['Your finger pushes off D instead of lifting first', 'E is the wrong finger', 'You are typing too slowly'], answer: 0, why: 'Hover, lift, then reach. A finger resting its weight on the home key presses it on the way up.' },
     ],
   },
 
@@ -411,3 +421,11 @@ export const theory: Record<string, Chapter> = {
     ],
   },
 };
+
+/* Shorter path: some chapters are read as one. Slides back to back, a short quiz from each. */
+function merge(a: Chapter, b: Chapter, blurb?: string): Chapter {
+  return { blurb: blurb || a.blurb, slides: [...a.slides, ...b.slides], quiz: [...a.quiz.slice(0, 2), ...b.quiz.slice(0, 2)] };
+}
+theory.start = merge(theory.welcome, theory.posture, 'What touch typing is, how this course works, and how to sit.');
+theory.homebase = merge(theory.homerow, theory.eyes, 'Where your fingers rest, and why your eyes stay on the screen.');
+theory.reachfirst = merge(theory.reach, theory.accuracy, 'Reaching off the home row and back, and why accuracy comes before speed.');

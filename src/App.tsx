@@ -55,6 +55,6 @@ export default function App() {
   let screen;
   if (parts[0] === 'lesson') screen = <LessonRoute id={parts[1]} />;
   else if (parts[0] === 'play') screen = <PlayRoute target={parts[1]} q={q} />;
-  else screen = <Home tab={parts[0] === 'games' ? 'games' : parts[0] === 'progress' ? 'progress' : 'lessons'} />;
+  else screen = <Home tab={parts[0] === 'games' ? 'games' : parts[0] === 'test' ? 'test' : parts[0] === 'progress' ? 'progress' : 'lessons'} />;
   return <Fragment key={route}>{screen}</Fragment>;
 }

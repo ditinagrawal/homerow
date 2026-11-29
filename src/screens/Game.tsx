@@ -143,6 +143,7 @@ export function GameScreen({ cfg }: { cfg: GameConfig }) {
             <div className="how">
               <div><kbd>a</kbd><span>{scene.howText(what)}</span></div>
               {cfg.mode === 'words' && <div><kbd>→</kbd><span>Once you start a word, finish it — it stays locked until it's gone.</span></div>}
+              {(scene.rules || []).map((r, i) => <div key={i} className="how-hot"><kbd>{i ? '↑' : '♨'}</kbd><span>{r}</span></div>)}
               <div><kbd>♥</kbd><span>{scene.loseText()}</span></div>
               <div><kbd>✗</kbd><span>Every wrong key costs half a heart. No guessing, no mashing.</span></div>
               {cfg.goal ? <div><kbd>★</kbd><span><b>To pass:</b> {scene.goalText(cfg.goal)} without running out of hearts, with {cfg.req?.acc}%+ accuracy.</span></div> : null}
@@ -174,6 +175,7 @@ function GameOver({ cfg, title: goalText, r, backRoute, onAgain }: { cfg: GameCo
   let note: string;
   if (!L) note = `Best: ${store.gameBest(cfg.key)}`;
   else if (won) note = stars < 5 ? 'Keep every heart and let nothing escape for 5 stars.' : 'Perfect run. Every heart, nothing escaped.';
+  else if (r.burns >= 2 && !won) note = `You burned ${r.burns} times. Something is pressing the home row as you reach: lift the finger first, move only that finger, and keep the others hovering, not resting.`;
   else if (reachedGoal) note = `You reached the goal, but accuracy was ${acc}%. You need ${cfg.req?.acc}% to pass. Slow down and hit only the keys you see.`;
   else note = `${goalText(cfg.goal)} to pass. You got ${r.hits}. Wrong keys cost half a heart, so aim before you press.`;
   const goNext = won && next;
@@ -190,6 +192,7 @@ function GameOver({ cfg, title: goalText, r, backRoute, onAgain }: { cfg: GameCo
         <div className="stat"><span className="stat-v">{r.hits}{cfg.goal ? <small>/{cfg.goal}</small> : null}</span><span className="stat-l">{cfg.mode === 'words' ? 'words' : 'hits'}</span></div>
         <div className="stat"><span className="stat-v">{r.lives}</span><span className="stat-l">hearts left</span></div>
         <div className={`stat ${accOk ? '' : 'is-bad'}`}><span className="stat-v">{acc}%</span><span className="stat-l">accuracy{L ? ` (need ${cfg.req?.acc})` : ''}</span></div>
+        {cfg.game === 'lava' && <div className={`stat ${r.burns ? 'is-bad' : ''}`}><span className="stat-v">{r.burns}</span><span className="stat-l">burns (home keys pressed)</span></div>}
       </div>
       <p className="result-note">{note}</p>
       <div className="card-actions">

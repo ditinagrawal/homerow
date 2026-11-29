@@ -13,10 +13,12 @@ interface KeyboardProps {
   active?: string[];
   /* Miss stats to colour keys by (the heatmap). */
   stats?: KeyStats;
+  /* Anchor keys that must be held down: drawn pressed, with a ring (red ring while not held). */
+  anchors?: { key: string; held: boolean }[];
   ref?: Ref<KeyboardHandle>;
 }
 
-export function Keyboard({ heat = false, next = null, active, stats, ref }: KeyboardProps) {
+export function Keyboard({ heat = false, next = null, active, stats, anchors, ref }: KeyboardProps) {
   const [down, setDown] = useState<Record<string, 'ok' | 'wrong'>>({});
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
 
@@ -62,6 +64,8 @@ export function Keyboard({ heat = false, next = null, active, stats, ref }: Keyb
             if (activeIds && !activeIds.has(k.id)) cls.push('is-dim');
             if (down[k.id]) cls.push('is-down');
             if (down[k.id] === 'wrong') cls.push('is-wrong');
+            const anc = anchors?.find((a) => a.key === k.id);
+            if (anc) cls.push(anc.held ? 'is-held' : 'is-anchor');
             const style: CSSProperties & Record<string, string> = { gridColumn: `span ${Math.round(k.w * 4)}` };
             let title: string | undefined;
             let heated = false;
@@ -106,10 +110,11 @@ const MIRROR: Record<string, string> = { lp: 'rp', lr: 'rr', lm: 'rm', li: 'ri' 
 const W = 540;
 
 /* fingers: which fingers to light up ('th' lights the right thumb). */
-export function Hands({ fingers = [] }: { fingers?: (Finger | null)[] }) {
+export function Hands({ fingers = [], hold = [] }: { fingers?: (Finger | null)[]; hold?: (Finger | null)[] }) {
   const want = new Set<string>();
   fingers.forEach((f) => { if (f === 'th') want.add('th-r'); else if (f) want.add(f); });
-  const on = (f: string) => (want.has(f) ? ' is-on' : '');
+  const holding = new Set(hold.filter(Boolean) as string[]);
+  const on = (f: string) => (want.has(f) ? ' is-on' : holding.has(f) ? ' is-hold' : '');
 
   const hand = (side: 'l' | 'r') => {
     const mx = (x: number, w: number) => (side === 'l' ? x : W - x - w);

@@ -7,6 +7,8 @@ import { sound } from '../lib/sound';
 import { clamp, hopMark, shortDate } from '../lib/util';
 import { theory } from '../content/theory';
 import { FREE_SETS } from '../games/meta';
+import { LAVA_SETS } from '../games/engine';
+import { words as W } from '../lib/words';
 import { Stars } from '../components/icons';
 import { icons, type IconName } from '../lib/icons';
 import { Keyboard } from '../components/Keyboard';
@@ -15,8 +17,9 @@ import { targetIn, useKeydown } from '../lib/hooks';
 import { Link } from '../components/Link';
 import { navigate } from '../lib/router';
 import { Settings } from './Settings';
+import { TypingTest } from './TypingTest';
 
-type Tab = 'lessons' | 'games' | 'progress';
+type Tab = 'lessons' | 'games' | 'test' | 'progress';
 const css = (o: Record<string, string | number>) => o as CSSProperties;
 
 /* ---------- App bar ---------- */
@@ -33,7 +36,7 @@ function Topbar({ tab, onSettings }: { tab: Tab; onSettings: () => void }) {
     <header className="topbar">
       <Link className="brand" to="/"><span className="mark" aria-hidden="true" onMouseEnter={hopMark} />homerow</Link>
       <nav className="tabs" aria-label="Sections">
-        {t('lessons', 'Lessons', '/')}{t('games', 'Games', '/games')}{t('progress', 'Progress', '/progress')}
+        {t('lessons', 'Lessons', '/')}{t('games', 'Games', '/games')}{t('test', 'Test', '/test')}{t('progress', 'Progress', '/progress')}
       </nav>
       <div className="topbar-actions">
         <span className={`chip-stat chip-streak ${streak ? 'is-lit' : ''}`} title="Day streak">{icons.flame}<b>{streak}</b></span>
@@ -50,22 +53,30 @@ const UNIT_HUE: Record<string, number> = { home: 95, top: 235, bottom: 150, caps
 const LEVEL_DESC: Record<string, string> = {
   theory: 'A short illustrated chapter, then a quick quiz.',
   basic: 'Only the new keys, over and over, until your fingers find them without looking.',
-  medium: 'The new keys mixed with the ones you already know.',
-  hard: 'Longer, faster, and mixed with everything so far.',
+  medium: 'The new keys mixed with every key you already know.',
+  hard: 'A twist that makes it harder: hold an anchor key down while you type, so your hand cannot drift.',
+  final: 'The exam for this stage: no keyboard on screen, no hints, and your 3rd mistake ends the run.',
   review: 'Everything you have learned so far, leaning on the keys you miss most.',
   test: 'The whole unit in one long run. The bar is high on purpose.',
-  gate: 'A game you must win to move on.',
+  gate: 'A test game you must win to move on.',
   boss: 'A head-to-head race. Beat the rival to finish the unit.',
 };
+const LAVA_DESC = 'Lava Row: the home row is lava. Reach for the falling letters without pressing a single home key.';
+const REACH_DESC = 'The new keys with the ones you know, starting with reach-and-return drills: leave home, tap, land back.';
 const describe = (L: Lesson) => (L.kind === 'theory'
   ? (theory[L.chapter as string] || {}).blurb || LEVEL_DESC.theory
-  : L.kind === 'new' && !L.noIntro ? L.tip || LEVEL_DESC.basic : LEVEL_DESC[L.level] || '');
+  : L.kind === 'new' && !L.noIntro ? L.tip || LEVEL_DESC.basic
+  : L.game === 'lava' ? LAVA_DESC
+  : L.variant === 'reach' ? REACH_DESC
+  : L.level === 'hard' && L.variant !== 'anchor' ? 'Longer, faster, and mixed with everything so far.'
+  : LEVEL_DESC[L.level] || '');
 
 function nodeIcon(L: Lesson): ReactNode {
   if (L.kind === 'theory') return icons.book;
   if (L.kind === 'game') return L.level === 'boss' ? icons.crown : icons[L.game as IconName];
   if (L.level === 'review') return icons.refresh;
   if (L.level === 'test') return icons.flag;
+  if (L.level === 'final') return icons.crown;
   if (L.level === 'basic') {
     const t = (L.stage.name || '').replace(/\s+/g, '');
     return t.length <= 3 ? <span className="pnode-keys">{t}</span> : icons.keyboard;
@@ -108,7 +119,7 @@ function Node({ L, cur, x, open, mascot }: { L: Lesson; cur: Lesson; x: number; 
   const isCur = L === cur && unlocked && !done;
   const clean = r ? r.clean || 0 : 0;
   const cls = ['pnode', `pnode--${L.level}`, done ? 'is-done' : isCur ? 'is-cur' : unlocked ? 'is-open' : 'is-locked'];
-  if (L.level === 'boss' || L.level === 'test') cls.push('pnode--big');
+  if (L.level === 'boss' || L.level === 'test' || L.level === 'final') cls.push('pnode--big');
   const prog = L.req.reps > 1 ? Math.min(1, clean / L.req.reps) : 0;
   return (
     <div className={`pnode-row${mascot ? ' has-mascot' : ''}`} style={css({ '--x': `${x}px` })}>
@@ -298,6 +309,20 @@ const moleArt = (
     </g>
   </svg>
 );
+const lavaArt = (
+  <svg viewBox="0 0 400 150" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <rect width="400" height="150" fill="#2a1016" />
+    <path d="M0 112 L60 70 L110 96 L170 52 L230 92 L290 60 L350 90 L400 74 V150 H0Z" fill="#3b1519" />
+    <g fill="#ff9f45"><rect x="40" y="30" width="2" height="2" /><rect x="150" y="18" width="2" height="2" /><rect x="320" y="34" width="3" height="3" /><rect x="260" y="12" width="2" height="2" /></g>
+    <rect x="96" y="34" width="46" height="40" rx="10" fill="#3a2a2c" /><text x="119" y="61" fill="#fff" fontFamily="JetBrains Mono, monospace" fontWeight="700" fontSize="22" textAnchor="middle">e</text>
+    <rect x="236" y="12" width="46" height="40" rx="10" fill="#3a2a2c" /><text x="259" y="39" fill="#fff" fontFamily="JetBrains Mono, monospace" fontWeight="700" fontSize="22" textAnchor="middle">u</text>
+    <path d="M0 118 Q25 112 50 118 T100 118 T150 118 T200 118 T250 118 T300 118 T350 118 T400 118 V150 H0Z" fill="#f2601c" />
+    <path d="M0 118 Q25 112 50 118 T100 118 T150 118 T200 118 T250 118 T300 118 T350 118 T400 118" stroke="#ffb627" strokeWidth="3" fill="none" />
+    <g fontFamily="JetBrains Mono, monospace" fontWeight="800" fontSize="14" textAnchor="middle">
+      {['A', 'S', 'D', 'F', 'J', 'K', 'L'].map((k, i) => <g key={k}><rect x={40 + i * 48} y="122" width="30" height="26" rx="6" fill="#2a1210" stroke="#ffaa3c" /><text x={55 + i * 48} y="140" fill="#ffb35a">{k}</text></g>)}
+    </g>
+  </svg>
+);
 const raceArt = (
   <svg viewBox="0 0 400 150" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
     <rect width="400" height="150" fill="#d9f0fb" /><rect y="40" width="400" height="110" fill="#7fcf9c" />
@@ -313,12 +338,15 @@ const raceArt = (
 
 function GameCard({ id, title, desc, art, extra }: { id: string; title: string; desc: string; art: ReactNode; extra: string }) {
   useStore();
+  const sets = Object.keys(FREE_SETS).filter((k) => (id === 'lava') === LAVA_SETS.includes(k));
   const [state, setState] = useState(() => {
-    const s = Object.assign({ set: 'home', mode: 'letters', wpm: '25' }, store.gamePrefs(id) || {});
-    if (!FREE_SETS[s.set]) s.set = 'home';
+    const s = Object.assign({ set: sets[0], mode: 'letters', wpm: '25' }, store.gamePrefs(id) || {});
+    if (!sets.includes(s.set)) s.set = sets[0];
     return s;
   });
-  const numbers = !!FREE_SETS[state.set].lettersOnly;
+  // letters only for number keys, or when a key set has too few words (Lava Row's top row alone)
+  const fewWords = W.pool(new Set(FREE_SETS[state.set].chars)).length < 8;
+  const numbers = !!FREE_SETS[state.set].lettersOnly || fewWords;
   const mode = numbers ? 'letters' : state.mode;
   const race = id === 'race';
 
@@ -343,7 +371,7 @@ function GameCard({ id, title, desc, art, extra }: { id: string; title: string; 
       <div className="game-art">{art}</div>
       <div><h2>{title}</h2><p className="muted">{desc}</p></div>
       <div className="opt-row"><span className="mono-label">Keys</span>
-        {seg('set', Object.keys(FREE_SETS).map((k) => [k, FREE_SETS[k].label]))}
+        {seg('set', sets.map((k) => [k, FREE_SETS[k].label]))}
       </div>
       <div className="opt-row"><span className="mono-label">Mode</span>
         {seg('mode', [['letters', 'Letters'], ['words', 'Words']])}
@@ -372,6 +400,7 @@ function GamesTab() {
         <GameCard id="balloon" title="Balloon Pop" desc="Balloons drift up with letters or words. Pop them before they float away." art={balloonArt} extra="" />
         <GameCard id="meteor" title="Meteor Shield" desc="Meteors fall toward the city. Type to fire your laser and keep the lights on." art={meteorArt} extra="game-card--meteor" />
         <GameCard id="mole" title="Mole Patrol" desc="Moles pop up holding a letter, then duck back fast. Bonk them before they vanish." art={moleArt} extra="game-card--mole" />
+        <GameCard id="lava" title="Lava Row" desc="The home row is lava. Freeze falling rocks by reaching up or down, and never press a home key on the way: each one burns a heart." art={lavaArt} extra="game-card--lava" />
         <GameCard id="race" title="Rival Race" desc="Type a line to drive. The rival never slows down and never makes mistakes." art={raceArt} extra="game-card--race" />
       </div>
     </>
@@ -432,7 +461,7 @@ function Chart({ hist }: { hist: { id: string; wpm: number; acc: number }[] }) {
   );
 }
 
-const GNAME: Record<string, string> = { balloon: 'Balloon Pop', meteor: 'Meteor Shield', mole: 'Mole Patrol', race: 'Rival Race' };
+const GNAME: Record<string, string> = { balloon: 'Balloon Pop', meteor: 'Meteor Shield', mole: 'Mole Patrol', lava: 'Lava Row', race: 'Rival Race' };
 const RES: Record<string, [string, string]> = { won: ['Won', 'ok'], passed: ['Passed', 'ok'], lost: ['Lost', 'bad'], failed: ['Failed', 'bad'], over: ['Game over', ''], quit: ['Quit', 'muted'] };
 
 function ProgressTab() {
@@ -551,7 +580,7 @@ export function Home({ tab }: { tab: Tab }) {
 
   useKeydown((e) => {
     if (e.key === 'Escape' && openId) { setOpenId(null); return; }
-    if (e.key === 'Enter' && tab !== 'games' && !targetIn(e, 'a,button,input')) {
+    if (e.key === 'Enter' && (tab === 'lessons' || tab === 'progress') && !targetIn(e, 'a,button,input')) {
       const cur = C.current();
       if (C.isUnlocked(cur)) navigate(C.route(cur));
     }
@@ -560,8 +589,8 @@ export function Home({ tab }: { tab: Tab }) {
   return (
     <div data-home onClick={onClick}>
       <Topbar tab={tab} onSettings={() => setSettings(true)} />
-      <main className={`page ${tab === 'lessons' ? 'page--course' : ''}`}>
-        {tab === 'games' ? <GamesTab /> : tab === 'progress' ? <ProgressTab /> : <LessonsTab openId={openId} />}
+      <main className={`page ${tab === 'lessons' ? 'page--course' : tab === 'test' ? 'page--test' : ''}`}>
+        {tab === 'games' ? <GamesTab /> : tab === 'test' ? <TypingTest /> : tab === 'progress' ? <ProgressTab /> : <LessonsTab openId={openId} />}
       </main>
       {settings && <Settings onClose={() => setSettings(false)} />}
     </div>

@@ -15,7 +15,7 @@ export interface Engine {
   particles: Particle[];
   floaters: Floater[];
   score: number; hp: number; level: number; hits: number; combo: number; maxCombo: number;
-  keys: number; misses: number; escaped: number;
+  keys: number; misses: number; escaped: number; burns: number;
   readonly lives: number;
   lock: Target | null;
   spawnT: number; time: number; shake: number; startedAt: number;
@@ -47,6 +47,11 @@ export interface Scene<T extends Target = Target> {
   background(E: Engine, dt: number): void;
   draw(E: Engine, t: T, locked: boolean): void;
   foreground?(E: Engine, dt: number): void;
+  /* Extra rules shown on the intro card. */
+  rules?: string[];
+  /* Lava Row: keys that must never be pressed. A press burns a whole heart instead of half. */
+  burns?(E: Engine, ch: string): boolean;
+  burn?(E: Engine, ch: string): void;
 }
 
 /* Seconds a target takes to cross the screen. Time-based (not pixels per second) so a big window
