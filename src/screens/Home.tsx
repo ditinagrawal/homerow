@@ -54,7 +54,7 @@ const LEVEL_DESC: Record<string, string> = {
   theory: 'A short illustrated chapter, then a quick quiz.',
   basic: 'Only the new keys, over and over, until your fingers find them without looking.',
   medium: 'The new keys mixed with every key you already know.',
-  hard: 'A twist that makes it harder: hold an anchor key down while you type, so your hand cannot drift.',
+  hard: 'A random twist every attempt: hold an anchor key, outrun a pacer, type through fog, or one slip and it\'s over.',
   final: 'The exam for this stage: no keyboard on screen, no hints, and your 3rd mistake ends the run.',
   review: 'Everything you have learned so far, leaning on the keys you miss most.',
   test: 'The whole unit in one long run. The bar is high on purpose.',
@@ -68,7 +68,7 @@ const describe = (L: Lesson) => (L.kind === 'theory'
   : L.kind === 'new' && !L.noIntro ? L.tip || LEVEL_DESC.basic
   : L.game === 'lava' ? LAVA_DESC
   : L.variant === 'reach' ? REACH_DESC
-  : L.level === 'hard' && L.variant !== 'anchor' ? 'Longer, faster, and mixed with everything so far.'
+  : L.level === 'hard' && !C.isTwisty(L) ? 'Longer, faster, and mixed with everything so far.'
   : LEVEL_DESC[L.level] || '');
 
 function nodeIcon(L: Lesson): ReactNode {
@@ -90,6 +90,7 @@ function Popover({ L }: { L: Lesson }) {
   const unlocked = C.isUnlocked(L);
   const done = C.passed(L);
   const clean = r ? r.clean || 0 : 0;
+  const tuned = C.tunedFor(L);
   const link = useRef<HTMLAnchorElement>(null);
   useEffect(() => { sound.ui(); link.current?.focus(); }, []);
   return (
@@ -98,6 +99,7 @@ function Popover({ L }: { L: Lesson }) {
       <h3>{L.title}</h3>
       <p>{describe(L)}</p>
       <p className="req-line"><b>To pass:</b> {C.reqText(L)}</p>
+      {tuned.length > 0 && <p className="req-line ppop-tuned"><b>Tuned to you:</b> extra {tuned.map((k) => <kbd key={k}>{k === ';' ? ';' : k.toUpperCase()}</kbd>)}, the older keys you have been missing.</p>}
       {L.req.reps > 1 && (
         <div className="reps reps--left">
           {Array.from({ length: L.req.reps }, (_, i) => <span key={i} className={i < clean ? 'on' : ''} />)}

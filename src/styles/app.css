@@ -1373,6 +1373,21 @@ input[type="range"] { accent-color: var(--color-accent-2-deep); width: 150px; }
 .anchor-bar.is-up b { color: var(--color-accent-3-deep); }
 .anchor-bar.is-held { background: oklch(94% 0.05 150); box-shadow: 0 3px 0 0 oklch(82% 0.08 150); }
 .cap--sm { --cap: 32px; }
+
+/* ---------- Hard twists: pacer ghost, fog ---------- */
+.typing-text .c.is-fog { color: transparent; }
+.typing-text .c.is-fog:not(.sp)::after { content: ''; position: absolute; left: 18%; right: 18%; bottom: 28%; height: 3px; border-radius: 2px; background: var(--color-paper-3); }
+.typing-text .c.is-ghost { box-shadow: inset 0 -4px 0 0 var(--color-accent-3); background: var(--color-accent-3-tint); }
+.twist-dice { font-size: var(--text-sm); color: var(--color-ink-2); max-width: 46ch; margin-inline: auto; }
+
+/* ---------- Tuned to you: weak older keys the lesson leans on ---------- */
+.tuned { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 10px; font-size: var(--text-sm); color: var(--color-ink-2); }
+.tuned kbd { margin-inline: 2px; }
+.tuned-tag { padding: 2px 10px; border-radius: var(--radius-pill); background: var(--color-ink); color: var(--color-surface); font-size: 12px; font-weight: 700; letter-spacing: 0.02em; white-space: nowrap; }
+.tuned--bar { align-self: center; padding: 6px 16px 6px 6px; border-radius: var(--radius-pill); background: var(--color-surface); box-shadow: 0 3px 0 0 var(--color-line); }
+.tuned--carry { padding: 10px 14px; border-radius: var(--radius-tile); background: var(--color-paper-2); }
+.twist-bar .tuned-tag { background: var(--color-accent-3-deep); }
+.ppop-tuned kbd { margin-inline: 1px; }
 .cap--md { --cap: 60px; }
 
 /* ---------- Finals: strikes + no keyboard ---------- */

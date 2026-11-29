@@ -15,14 +15,26 @@ import { navigate } from '../lib/router';
 
 type Mode = 'intro' | 'type' | 'results';
 
+/* Why a run ended early: out of strikes (finals, one slip) or caught by the pacer. */
+type Fail = '' | 'strikes' | 'caught';
 interface Run {
   text: string; anchors: Anchor[]; idx: number; errors: number; keystrokes: number; startT: number; endT: number;
   keyStats: KeyStats; wrongHere: number; wrong: Set<number>;
+  /* Mistakes that end the run (0 = no limit). */
+  strikes: number;
+  /* Pacer twist: the ghost's speed in wpm (0 = no pacer). */
+  pacer: number;
 }
-interface View { idx: number; wrong: Set<number>; errAt: number; errTick: number; wpm: number; acc: number; started: boolean; errors: number }
-interface Result { wpm: number; acc: number; ms: number; stars: number; rec: RecordOutcome & { clean: number }; met: boolean; accOk: boolean; wpmOk: boolean; errors: number; missed: string[]; struck: boolean }
+interface View { idx: number; wrong: Set<number>; errAt: number; errTick: number; wpm: number; acc: number; started: boolean; errors: number; ghost: number }
+interface Result { wpm: number; acc: number; ms: number; stars: number; rec: RecordOutcome & { clean: number }; met: boolean; accOk: boolean; wpmOk: boolean; errors: number; missed: string[]; fail: Fail; strikes: number; pacer: number }
 
-const newRun = (b: C.Built): Run => ({ text: b.text, anchors: b.anchors, idx: 0, errors: 0, keystrokes: 0, startT: 0, endT: 0, keyStats: {}, wrongHere: 0, wrong: new Set() });
+const newRun = (b: C.Built, L: Lesson): Run => ({
+  text: b.text, anchors: b.anchors, idx: 0, errors: 0, keystrokes: 0, startT: 0, endT: 0, keyStats: {}, wrongHere: 0, wrong: new Set(),
+  strikes: L.strikes || (b.twist === 'slip' ? 1 : 0), pacer: b.pacer || 0,
+});
+/* The pacer starts this many letters behind you, on your first key. */
+const PACER_LEAD = 6;
+const ghostAt = (R: Run) => (R.pacer && R.startT ? Math.floor(((performance.now() - R.startT) / 60000) * R.pacer * 5) - PACER_LEAD : -PACER_LEAD);
 /* The anchor that must be held at this point of the text (null between stretches), or the next one coming up. */
 const anchorAt = (anchors: Anchor[], i: number) => anchors.find((a) => i >= a.from && i < a.to) || null;
 const anchorNext = (anchors: Anchor[], i: number) => anchorAt(anchors, i) || anchors.find((a) => a.from >= i) || null;
@@ -39,10 +51,11 @@ function tally(stats: KeyStats, ch: string, k: 'h' | 'm') {
   s[k]++;
 }
 
-const freshView = (): View => ({ idx: 0, wrong: new Set(), errAt: -1, errTick: 0, wpm: 0, acc: 100, started: false, errors: 0 });
+const freshView = (): View => ({ idx: 0, wrong: new Set(), errAt: -1, errTick: 0, wpm: 0, acc: 100, started: false, errors: 0, ghost: -PACER_LEAD });
 
-/* The text, built word by word so lines only break between words. */
-function TypingText({ text, view, textRef }: { text: string; view: View; textRef: RefObject<HTMLDivElement | null> }) {
+/* The text, built word by word so lines only break between words. Fog hides everything past the next few letters;
+   the pacer's ghost marks the letter it has reached. */
+function TypingText({ text, view, textRef, fog = 0, pacer = false }: { text: string; view: View; textRef: RefObject<HTMLDivElement | null>; fog?: number; pacer?: boolean }) {
   let i = 0;
   const parts = text.split(' ');
   const cls = (n: number, sp = false) => {
@@ -51,6 +64,8 @@ function TypingText({ text, view, textRef }: { text: string; view: View; textRef
     if (n === view.idx) c += ' is-current';
     if (view.wrong.has(n)) c += ' was-wrong';
     if (n === view.idx && view.errAt === n) c += ' is-error';
+    if (fog && n >= view.idx + fog) c += ' is-fog';
+    if (pacer && n === view.ghost) c += ' is-ghost';
     return c;
   };
   return (
@@ -102,32 +117,75 @@ function Intro({ L, onStart }: { L: Lesson; onStart: () => void }) {
   );
 }
 
-/* Hard (anchor hold) and Final lessons explain their twist before you start. */
-function TwistIntro({ L, anchors, onStart }: { L: Lesson; anchors: Anchor[]; onStart: () => void }) {
-  const anchor = L.variant === 'anchor';
-  const order = [...new Set(anchors.map((a) => a.key))];
+/* The older keys this lesson leans on because you have been missing them. */
+function Tuned({ keys, className = '' }: { keys: string[]; className?: string }) {
+  if (!keys.length) return null;
+  return (
+    <div className={`tuned ${className}`}>
+      <span className="tuned-tag">Tuned to you</span>
+      <span>Extra {keys.map((k) => <kbd key={k}>{keyName(k)}</kbd>)}: the older {keys.length === 1 ? 'key' : 'keys'} you have been missing lately.</span>
+    </div>
+  );
+}
+
+/* What each Hard twist asks of you. */
+function TwistRules({ b }: { b: C.Built }) {
+  const order = [...new Set(b.anchors.map((a) => a.key))];
+  switch (b.twist) {
+    case 'anchor': return (
+      <>
+        <div className="keys-row">{order.map((k, i) => {
+          const ki = info(k);
+          return <div key={k} className="key-intro"><span className={`cap ${order.length > 2 ? 'cap--md' : 'cap--lg'} f-${ki.finger}`}>{keyName(k)}</span><span>{i === 0 ? 'hold first' : 'then'} · {ki.fingerName.replace(' finger', '')}</span></div>;
+        })}</div>
+        <div className="how how--left">
+          <div><kbd>1</kbd><span>Press <b>{keyName(order[0])}</b> and keep it held down. Type the text with your other fingers.</span></div>
+          {order.length > 1 && <div><kbd>2</kbd><span>The anchor moves {order.length === 2 ? 'halfway through' : `${order.length - 1} times`}: let go, then hold {order.slice(1).map((k, i) => <span key={k}>{i ? ', then ' : ''}<b>{keyName(k)}</b></span>)}.</span></div>}
+          <div><kbd>✗</kbd><span>Typing while the anchor is up counts as a mistake. The held key keeps your hand on the home row, so only the reaching finger moves.</span></div>
+        </div>
+      </>
+    );
+    case 'pacer': return (
+      <div className="how how--left">
+        <div><kbd>▶</kbd><span>On your first key a ghost starts {PACER_LEAD} letters behind you and moves at a steady <b>{b.pacer} wpm</b>.</span></div>
+        <div><kbd>✗</kbd><span>If it reaches the letter you are on, the run ends. Mistakes don't move you forward, so they let it catch up.</span></div>
+        <div><kbd>♪</kbd><span>Bursts and pauses lose to it. An even rhythm wins.</span></div>
+      </div>
+    );
+    case 'fog': return (
+      <div className="how how--left">
+        <div><kbd>☁</kbd><span>Only the next <b>{b.fog} letters</b> are visible. Everything after them is fog.</span></div>
+        <div><kbd>→</kbd><span>No reading ahead: your fingers have to answer each letter the moment it appears.</span></div>
+      </div>
+    );
+    case 'slip': return (
+      <div className="how how--left">
+        <div><kbd>1</kbd><span><b>One mistake ends the run.</b> The text is short, so it's all about staying clean.</span></div>
+        <div><kbd>✓</kbd><span>Slow is fine. Wrong is not.</span></div>
+      </div>
+    );
+    default: return null;
+  }
+}
+
+/* Hard lessons (random twist) and Finals explain what's coming before you start. */
+function TwistIntro({ L, built, onStart }: { L: Lesson; built: C.Built; onStart: () => void }) {
+  const tw = built.twist ? C.TWISTS[built.twist] : null;
   return (
     <Overlay labelledBy="twist-title">
-      <span className="mono-label">{anchor ? 'Hard · the twist' : 'Final · the exam'}</span>
-      <h2 id="twist-title">{anchor ? 'Anchor hold' : L.title}</h2>
-      {anchor
+      <span className="mono-label">{tw ? 'Hard · this attempt\'s twist' : 'Final · the exam'}</span>
+      <h2 id="twist-title">{tw ? tw.name : L.title}</h2>
+      {tw
         ? <>
-            <div className="keys-row">{order.map((k, i) => {
-              const ki = info(k);
-              return <div key={k} className="key-intro"><span className={`cap ${order.length > 2 ? 'cap--md' : 'cap--lg'} f-${ki.finger}`}>{keyName(k)}</span><span>{i === 0 ? 'hold first' : 'then'} · {ki.fingerName.replace(' finger', '')}</span></div>;
-            })}</div>
-            <div className="how how--left">
-              <div><kbd>1</kbd><span>Press <b>{keyName(order[0])}</b> and keep it held down. Type the text with your other fingers.</span></div>
-              {order.length > 1 && <div><kbd>2</kbd><span>The anchor moves {order.length === 2 ? 'halfway through' : `${order.length - 1} times`}: let go, then hold {order.slice(1).map((k, i) => <span key={k}>{i ? ', then ' : ''}<b>{keyName(k)}</b></span>)}.</span></div>}
-              <div><kbd>?</kbd><span>The anchor keys are random every attempt, so every finger learns to stay home.</span></div>
-              <div><kbd>✗</kbd><span>Typing while the anchor is up counts as a mistake. The held key keeps your hand on the home row, so only the reaching finger moves.</span></div>
-            </div>
+            <TwistRules b={built} />
+            <p className="twist-dice"><b>Random every attempt.</b> Next time it could be {(Object.keys(C.TWISTS) as C.Twist[]).filter((t) => t !== built.twist).map((t) => C.TWISTS[t].name.toLowerCase()).join(', ').replace(/, ([^,]*)$/, ' or $1')}, never the same one twice in a row.</p>
           </>
         : <div className="how how--left">
             <div><kbd>⌨</kbd><span>No on-screen keyboard and no hand guide. Your fingers know the way now.</span></div>
             <div><kbd>✗</kbd><span><b>{L.strikes} strikes:</b> your {L.strikes}rd mistake ends the run. Go steady; one clean run passes.</span></div>
             <div><kbd>★</kbd><span>Pass this and the stage is done. Mixed with every key you know so far.</span></div>
           </div>}
+      <Tuned keys={built.tuned} />
       <p className="muted">{L.req.wpm ? `Pass: ${C.reqText(L)}.` : ''}</p>
       <div className="card-actions"><button className="btn btn--lg" data-go autoFocus onClick={onStart}>Start <kbd>⏎</kbd></button></div>
     </Overlay>
@@ -139,10 +197,14 @@ function Results({ L, r, onRetry }: { L: Lesson; r: Result; onRetry: () => void 
   const next = C.next(L);
   const { rec, met, stars, wpm, acc } = r;
   const complete = rec.clean >= req.reps;
-  const head = r.struck ? 'Out of strikes.' : !met ? 'Not yet.' : !complete ? 'Clean run!' : stars === 5 ? 'Flawless.' : stars >= 3 ? 'Nicely done.' : 'Passed.';
+  const head = r.fail === 'caught' ? 'Caught by the pacer.' : r.fail && r.strikes === 1 ? 'One slip.' : r.fail ? 'Out of strikes.' : !met ? 'Not yet.' : !complete ? 'Clean run!' : stars === 5 ? 'Flawless.' : stars >= 3 ? 'Nicely done.' : 'Passed.';
   let note: string;
-  if (r.struck) {
-    note = `${L.strikes} strikes: the run ended. In a final, every key counts. Slow down until you can go the whole way with at most ${(L.strikes || 1) - 1} mistakes.`;
+  if (r.fail === 'caught') {
+    note = `The ${r.pacer} wpm pacer caught you. It never speeds up or slows down, so match it: an even beat, no rushing, no stopping. The next attempt draws a new twist.`;
+  } else if (r.fail && r.strikes === 1) {
+    note = 'One mistake ends a one-slip run. Go slower than you think you need to. The next attempt draws a new twist.';
+  } else if (r.fail) {
+    note = `${r.strikes} strikes: the run ended. In a final, every key counts. Slow down until you can go the whole way with at most ${r.strikes - 1} mistakes.`;
   } else if (!met) {
     const why: string[] = [];
     if (!r.accOk) why.push(`accuracy was ${acc}%, you need ${req.acc}%`);
@@ -155,6 +217,8 @@ function Results({ L, r, onRetry }: { L: Lesson; r: Result; onRetry: () => void 
   } else {
     note = stars < 5 ? `Already complete — extra practice still counts. For more stars: 98%+ accuracy and ${L.goalWpm}+ wpm.` : 'Every star. Your fingers know the way.';
   }
+  // after a Final: the weakest keys so far, which the next stage's lessons and game will lean on
+  const carry = L.level === 'final' && met && next ? C.weakestSoFar(L) : [];
   const badge = rec.firstPass && next ? <span className="badge">Next lesson unlocked</span> : rec.bestWpm && met ? <span className="badge">New best speed</span> : null;
   const canGo = complete && next;
 
@@ -178,6 +242,12 @@ function Results({ L, r, onRetry }: { L: Lesson; r: Result; onRetry: () => void 
       </div>
       {r.missed.length > 0 && <div className="miss-chips"><span>Tricky keys:</span>{r.missed.map((c) => <kbd key={c}>{c === ' ' ? 'space' : c}</kbd>)}</div>}
       <p className="result-note">{note}</p>
+      {carry.length > 0 && (
+        <div className="tuned tuned--carry">
+          <span className="tuned-tag">Carried forward</span>
+          <span>Your weakest keys so far are {carry.map((k) => <kbd key={k}>{keyName(k)}</kbd>)}. The next stage's lessons and game will lean on them until they stop slipping.</span>
+        </div>
+      )}
       <div className="card-actions">
         <Link className="btn btn--outline" to="/">Map <kbd>esc</kbd></Link>
         {canGo && <button className="btn btn--soft" data-retry onClick={onRetry}>Retry <kbd>R</kbd></button>}
@@ -193,9 +263,9 @@ export function LessonScreen({ L }: { L: Lesson }) {
   const settings = store.settings();
   const [built, setBuilt] = useState(() => C.build(L)); // fresh text on every attempt
   const text = built.text;
-  const run = useRef<Run>(newRun(built));
+  const run = useRef<Run>(newRun(built, L));
   const [view, setView] = useState<View>(freshView);
-  const twist = L.variant === 'anchor' || !!L.strikes;
+  const twist = C.isTwisty(L) || !!L.strikes;
   const [mode, setMode] = useState<Mode>(() => ((L.kind === 'new' && !L.noIntro) || twist ? 'intro' : 'type'));
   const [held, setHeld] = useState<Set<string>>(() => new Set());
   const heldRef = useRef(held);
@@ -218,6 +288,15 @@ export function LessonScreen({ L }: { L: Lesson }) {
     };
   };
   const updateLive = () => setView((v) => ({ ...v, ...live() }));
+  /* The live stats, and the pacer's ghost: if it reaches your letter, the run is over. */
+  const tick = () => {
+    const R = run.current;
+    if (R.endT) return;
+    if (!R.pacer) { updateLive(); return; }
+    const ghost = ghostAt(R);
+    setView((v) => ({ ...v, ghost, ...live() }));
+    if (ghost >= R.idx) { sound.error(); finish('caught'); }
+  };
 
   // Keep the current line as the second visible line.
   useLayoutEffect(() => {
@@ -260,13 +339,14 @@ export function LessonScreen({ L }: { L: Lesson }) {
   function setup() {
     clearInterval(timer.current);
     const b = C.build(L);
-    run.current = newRun(b);
+    run.current = newRun(b, L);
     lastTop.current = -1;
     if (textEl.current) textEl.current.style.transform = 'translateY(0)';
     setBuilt(b);
     setView(freshView());
     setResult(null);
-    setMode('type');
+    // Hard draws a new twist every attempt, so show what it is this time
+    setMode(C.isTwisty(L) ? 'intro' : 'type');
   }
 
   function startTyping() {
@@ -275,24 +355,25 @@ export function LessonScreen({ L }: { L: Lesson }) {
     setMode('type');
   }
 
-  function finish(struck = false) {
+  function finish(fail: Fail = '') {
     const R = run.current;
+    if (R.endT) return;
     R.endT = performance.now();
     clearInterval(timer.current);
     const ms = Math.max(1, R.endT - R.startT);
-    const wpm = Math.round(((struck ? R.idx : R.text.length) / 5) / (ms / 60000));
+    const wpm = Math.round(((fail ? R.idx : R.text.length) / 5) / (ms / 60000));
     const accExact = R.keystrokes ? 100 * (R.keystrokes - R.errors) / R.keystrokes : 0;
     const acc = Math.floor(accExact);
     const accOk = acc >= req.acc;
     const wpmOk = !req.wpm || wpm >= req.wpm;
-    const met = accOk && wpmOk && !struck;
+    const met = accOk && wpmOk && !fail;
     const stars = starsFor(L, wpm, accExact, met);
     const rec = store.recordLesson(L.id, { stars, wpm, acc, ms, met, reps: req.reps });
     store.recordKeys(R.keyStats);
     const missed = Object.keys(R.keyStats).filter((c) => R.keyStats[c].m > 0).sort((a, b) => R.keyStats[b].m - R.keyStats[a].m).slice(0, 4);
     setCleanShown(Math.min(rec.clean, req.reps));
     if (met) { sound.success(); setTimeout(hopMark, 200); } else sound.fail();
-    setResult({ wpm, acc, ms, stars, rec, met, accOk, wpmOk, errors: R.errors, missed, struck });
+    setResult({ wpm, acc, ms, stars, rec, met, accOk, wpmOk, errors: R.errors, missed, fail, strikes: R.strikes, pacer: R.pacer });
     setMode('results');
   }
 
@@ -304,7 +385,7 @@ export function LessonScreen({ L }: { L: Lesson }) {
     sound.error();
     R.wrong.add(R.idx);
     setView((v) => ({ ...v, wrong: new Set(R.wrong), errAt: R.idx, errTick: v.errTick + 1, started: true, errors: R.errors, ...live() }));
-    if (L.strikes && R.errors >= L.strikes) { finish(true); return true; }
+    if (R.strikes && R.errors >= R.strikes) { finish('strikes'); return true; }
     return false;
   }
 
@@ -340,7 +421,7 @@ export function LessonScreen({ L }: { L: Lesson }) {
       }
     }
 
-    if (!R.startT) { R.startT = performance.now(); timer.current = setInterval(updateLive, 400); }
+    if (!R.startT) { R.startT = performance.now(); timer.current = setInterval(tick, R.pacer ? 100 : 400); }
     R.keystrokes++;
 
     if (k === expected) {
@@ -357,7 +438,7 @@ export function LessonScreen({ L }: { L: Lesson }) {
       setView((v) => ({ ...v, idx: R.idx, errAt: -1, started: true, ...live() }));
     } else {
       if (miss(R, expected, pressedId)) return;
-      if (R.wrongHere === 3 && !L.blind) {
+      if (R.wrongHere === 3 && !L.blind && !built.fog) {
         const i = info(expected);
         toast(`Try your ${i.fingerName}${i.shift ? ' with shift held' : ''}.`);
       }
@@ -395,6 +476,8 @@ export function LessonScreen({ L }: { L: Lesson }) {
   const ancHeld = !!anc && held.has(anc.key);
   const ancNow = !!anc && !!anchorAt(built.anchors, view.idx);
   const blind = !!L.blind;
+  const strikes = L.strikes || (built.twist === 'slip' ? 1 : 0);
+  const gap = view.idx - view.ghost;
 
   return (
     <section className={`lesson ${settings.hands ? '' : 'hands-off'}${blind ? ' is-blind' : ''}`}>
@@ -406,9 +489,9 @@ export function LessonScreen({ L }: { L: Lesson }) {
         </div>
         <div className="live">
           <span className="goal-chip">Pass: {C.reqText(L)}{req.reps > 1 ? <> <b data-reps>{cleanShown}/{req.reps}</b></> : null}</span>
-          {L.strikes ? (
-            <div className="live-stat live-strikes" aria-label={`${view.errors} of ${L.strikes} strikes`}>
-              <b>{Array.from({ length: L.strikes }, (_, i) => <i key={i} className={i < view.errors ? 'on' : ''}>✗</i>)}</b><span>strikes</span>
+          {strikes > 1 ? (
+            <div className="live-stat live-strikes" aria-label={`${view.errors} of ${strikes} strikes`}>
+              <b>{Array.from({ length: strikes }, (_, i) => <i key={i} className={i < view.errors ? 'on' : ''}>✗</i>)}</b><span>strikes</span>
             </div>
           ) : null}
           <div className="live-stat"><b data-wpm>{view.wpm}</b><span>wpm</span></div>
@@ -422,12 +505,23 @@ export function LessonScreen({ L }: { L: Lesson }) {
           <span>{ancHeld ? <>Anchor held. Keep <b>{keyName(anc.key)}</b> down and type.</> : ancNow ? <><b>Hold {keyName(anc.key)}</b> down to type. Keys typed without it count as mistakes.</> : <>Next: let go, then <b>hold {keyName(anc.key)}</b>.</>}</span>
         </div>
       )}
+      {built.twist && built.twist !== 'anchor' && !done && (
+        <div className={`anchor-bar twist-bar ${built.twist === 'pacer' && view.started && gap <= 4 ? 'is-up' : ''}`} role="status">
+          <span className="tuned-tag">{C.TWISTS[built.twist].name}</span>
+          <span>
+            {built.twist === 'pacer' && (view.started ? <>Ghost at <b>{built.pacer} wpm</b>, <b>{Math.max(0, gap)}</b> {gap === 1 ? 'letter' : 'letters'} behind you.</> : <>The <b>{built.pacer} wpm</b> ghost starts on your first key.</>)}
+            {built.twist === 'fog' && <>Only the next <b>{built.fog} letters</b> show. Answer each one as it appears.</>}
+            {built.twist === 'slip' && <><b>One mistake</b> ends the run.</>}
+          </span>
+        </div>
+      )}
+      {mode === 'type' && !built.twist && !L.strikes && <Tuned keys={built.tuned} className="tuned--bar" />}
       <div className="text-card">
         <div className="progress"><span data-progress style={{ transform: `scaleX(${view.idx / text.length})` }} /></div>
-        <div className="typing-viewport"><TypingText key={text} text={text} view={view} textRef={textEl} /></div>
+        <div className="typing-viewport"><TypingText key={text} text={text} view={view} textRef={textEl} fog={built.fog} pacer={!!built.pacer} /></div>
         <p className="next-hint" data-hint>
           {blind
-            ? <span>No keyboard, no hints: eyes on the text. {L.strikes ? <b>{L.strikes - view.errors} {L.strikes - view.errors === 1 ? 'strike' : 'strikes'} left.</b> : null}</span>
+            ? <span>No keyboard, no hints: eyes on the text. {strikes ? <b>{strikes - view.errors} {strikes - view.errors === 1 ? 'strike' : 'strikes'} left.</b> : null}</span>
             : ki && hintCh != null && <>
                 <span className={`finger-dot f-${ki.finger}`} /><span>Next</span> <kbd>{hintCh === ' ' ? 'space' : hintCh}</kbd> <span>{ki.fingerName}</span>
                 {ki.shift && <> <span>+ hold <kbd>{ki.shiftId === 'ShiftLeft' ? 'left' : 'right'} shift</kbd></span></>}
@@ -442,7 +536,7 @@ export function LessonScreen({ L }: { L: Lesson }) {
         </div>
       )}
       <div data-overlay>
-        {mode === 'intro' && (twist ? <TwistIntro L={L} anchors={built.anchors} onStart={startTyping} /> : <Intro L={L} onStart={startTyping} />)}
+        {mode === 'intro' && (twist ? <TwistIntro L={L} built={built} onStart={startTyping} /> : <Intro L={L} onStart={startTyping} />)}
         {mode === 'results' && result && <Results L={L} r={result} onRetry={() => { sound.ui(); setup(); }} />}
       </div>
     </section>

@@ -23,6 +23,8 @@ interface Data {
   gameLog: GameLogEntry[];
   gamePrefs: Record<string, GamePrefs>;
   keys: KeyStats;
+  /* Per-key hits and misses where older runs fade out, so "weak keys" means weak lately. */
+  recent: KeyStats;
   history: HistoryEntry[];
   tests: TestEntry[];
   testBest: Record<string, number>;
@@ -39,6 +41,7 @@ const defaults = (): Data => ({
   gameLog: [],   // [{ game, mode, set, rival, lesson, score, hits, wpm, acc, result, t }]
   gamePrefs: {}, // game -> last picked { set, mode, wpm } on the Games tab
   keys: {},      // char -> { h: hits, m: misses }
+  recent: {},    // char -> { h, m }, each run that types the key shrinks its older counts
   history: [],   // [{ id, wpm, acc, stars, t }]
   tests: [],     // typing test results
   testBest: {},  // test key ('time 30', 'words 25 · punctuation') -> best wpm
@@ -48,6 +51,8 @@ const defaults = (): Data => ({
   days: {},      // 'YYYY-MM-DD' -> xp earned that day (drives the streak + daily goal)
   settings: { sound: true, music: true, volume: 0.7, hands: true, unlockAll: false },
 });
+
+const RECENT_FADE = 0.7;
 
 let data = defaults();
 try {
@@ -124,11 +129,23 @@ export const store = {
     return k.m / (k.h + k.m);
   },
 
+  /* How weak a key is lately (0-1): the recent miss rate, or the all-time one until there is recent data.
+     The adaptive lessons lean on the keys where this is highest. */
+  weakness(ch: string) {
+    const r = data.recent[ch];
+    if (r && r.h + r.m >= 5) return r.m / (r.h + r.m);
+    return store.missRate(ch);
+  },
+
   recordKeys(map: KeyStats) {
     Object.keys(map).forEach((ch) => {
       const k = data.keys[ch] || (data.keys[ch] = { h: 0, m: 0 });
       k.h += map[ch].h;
       k.m += map[ch].m;
+      // older runs count for less each time the key comes up again
+      const r = data.recent[ch] || (data.recent[ch] = { h: 0, m: 0 });
+      r.h = r.h * RECENT_FADE + map[ch].h;
+      r.m = r.m * RECENT_FADE + map[ch].m;
     });
     save();
   },

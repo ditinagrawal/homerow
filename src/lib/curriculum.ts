@@ -1,6 +1,7 @@
 /* The lesson path (port of curriculum.js). Every new key pair is a stage: Basic → Medium → Hard → a gate game
-   you must win. Reviews, unit tests and boss races sit between stages so earlier keys keep coming back.
-   Text is generated fresh on every attempt. */
+   you must win → Final. Unit tests and boss races sit between stages so earlier keys keep coming back.
+   Text is generated fresh on every attempt, and it adapts: Medium, Hard, the gate game and the Final lean on the
+   older keys you have been missing lately, and Hard draws a random twist every attempt. */
 import { pick, randInt, shuffle } from './util';
 import { store } from './store';
 import { words as W, type SentenceBank } from './words';
@@ -32,11 +33,31 @@ export interface ItemSpec {
   strikes?: number;
   /* Final exams: no on-screen keyboard, hand guide or finger hints. */
   blind?: boolean;
+  /* Builds the lesson id instead of the title (so renaming a lesson keeps its progress). */
+  idTitle?: string;
 }
 
 /* A stretch of the lesson text that must be typed while a key is held down (anchor drills). */
 export interface Anchor { from: number; to: number; key: string }
-export interface Built { text: string; anchors: Anchor[] }
+/* Hard lessons draw one of these at random on every attempt (never the same one twice in a row). */
+export type Twist = 'anchor' | 'pacer' | 'fog' | 'slip';
+export const TWISTS: Record<Twist, { name: string; blurb: string }> = {
+  anchor: { name: 'Anchor hold', blurb: 'hold a home key down while you type' },
+  pacer: { name: 'Pacer', blurb: 'a ghost chases your cursor; if it catches you, the run ends' },
+  fog: { name: 'Fog', blurb: 'you only see the next few letters, no reading ahead' },
+  slip: { name: 'One slip', blurb: 'a single mistake ends the run' },
+};
+export interface Built {
+  text: string;
+  anchors: Anchor[];
+  twist?: Twist;
+  /* Pacer: the ghost's speed in wpm. */
+  pacer?: number;
+  /* Fog: how many letters you can see, counting the current one. */
+  fog?: number;
+  /* Older keys you have been missing, which this text leans on. */
+  tuned: string[];
+}
 interface StageSpec { name: string; checkpoint?: boolean; items: ItemSpec[] }
 interface UnitSpec { id: string; title: string; goal: number; blurb: string; stages: StageSpec[] }
 
@@ -65,7 +86,7 @@ export const REQ: Record<string, { acc: number; wpm?: number; reps: number }> = 
   basic: { acc: 94, wpm: 0, reps: 2 },
   medium: { acc: 95, wpm: 0.6, reps: 2 },
   hard: { acc: 96, wpm: 0.8, reps: 2 },
-  anchor: { acc: 95, wpm: 0.5, reps: 2 }, // hard lessons with the anchor-hold twist: holding a key costs some speed
+  twist: { acc: 95, wpm: 0.5, reps: 2 },  // a stage's Hard lesson: the random twist (pacer, one slip…) is the extra bar
   final: { acc: 96, wpm: 0.7, reps: 1 },  // plus 3 strikes and no keyboard
   review: { acc: 96, wpm: 0.8, reps: 1 },
   test: { acc: 97, wpm: 1, reps: 1 },
@@ -83,21 +104,22 @@ interface StageExtra {
   label?: string;
   /* Medium: how the new keys meet the old ones. 'alt' = switch hands (F J, nothing older yet); 'reach' = reach-and-return from home. */
   medium?: { title: string; variant?: string };
-  /* Hard: the twist. Defaults to the anchor hold. */
-  hard?: { title: string; variant?: string };
+  /* Hard: a different name (the twist is random either way). */
+  hard?: { title: string };
   noFinal?: boolean;
 }
 /* A full stage for a set of new keys. Every step is a different kind of hard:
-   Basic (only the new keys) → Medium (with the old keys) → Hard (a twist: hold an anchor key) → Test (a game you must win)
-   → Final (no keyboard, 3 strikes and you're out). After the final, the keys are yours. */
+   Basic (only the new keys) → Medium (with the old keys) → Hard (a random twist every attempt) → Test (a game you
+   must win) → Final (no keyboard, 3 strikes and you're out). After the final, the keys are yours. */
 function stage(keys: string[], title: string, tip: string, game: Partial<ItemSpec>, extra: StageExtra = {}): StageSpec {
   const name = extra.label || keys.map((k) => k.toUpperCase()).join(' ');
   const medium = extra.medium || { title: 'with old keys' };
-  const hard = extra.hard || { title: 'anchor hold', variant: 'anchor' };
+  // ids stay on the old 'anchor hold' name so earlier progress still counts
+  const hard = extra.hard ? { title: extra.hard.title, idTitle: undefined } : { title: 'twist', idTitle: `${name}: anchor hold` };
   const items: ItemSpec[] = [
     { kind: 'new', level: 'basic', keys, title, tip, label: extra.label },
     { kind: 'practice', level: 'medium', focus: keys, title: `${name}: ${medium.title}`, variant: medium.variant },
-    { kind: 'practice', level: 'hard', focus: keys, title: `${name}: ${hard.title}`, variant: hard.variant },
+    { kind: 'practice', level: 'hard', focus: keys, title: `${name}: ${hard.title}`, idTitle: hard.idTitle },
     Object.assign({ kind: 'game', level: 'gate', title: '' }, game),
   ];
   if (!extra.noFinal) items.push({ kind: 'final', level: 'final', focus: keys, title: `${name} final`, count: 22, strikes: 3, blind: true });
@@ -248,6 +270,9 @@ const UNITS: UnitSpec[] = [
   },
 ];
 
+/* A stage's Hard lesson, which gets a random twist every attempt. */
+export const isTwisty = (L: Pick<ItemSpec, 'kind' | 'level'>) => L.kind === 'practice' && L.level === 'hard';
+
 /* ---------- Build lessons with cumulative key sets ---------- */
 export const units: Unit[] = [];
 export const lessons: Lesson[] = [];
@@ -266,9 +291,9 @@ export const lessons: Lesson[] = [];
         if (it.keys && it.kind === 'new' && !it.noIntro) it.keys.forEach((k) => { allowed.add(k); unitKeys.push(k); });
         if (it.keys) stageKeys = it.keys;
         const level = it.level || 'medium';
-        const base = REQ[it.variant === 'anchor' ? 'anchor' : level];
+        const base = REQ[isTwisty(it) ? 'twist' : level];
         const req: Req = { acc: base.acc, reps: base.reps, wpm: base.wpm ? Math.max(4, Math.round(base.wpm * u.goal)) : 0 };
-        let id = `${u.id}-${slug(it.title)}`;
+        let id = `${u.id}-${slug(it.idTitle || it.title)}`;
         // games are named after their stage, so reordering stages never hands a record to a different game
         if (it.kind === 'game') id = `${u.id}-${slug(st.name)}-${it.level}-${it.game}`;
         while (seen.has(id)) id += '-b';
@@ -306,10 +331,12 @@ const isUpper = (c: string) => /^[A-Z]$/.test(c);
 const letterish = (c: string) => isLetter(c) || c === ';';
 
 const group = (chars: string[], n: number) => { let s = ''; for (let i = 0; i < n; i++) s += pick(chars); return s; };
+/* New keys mixed with older ones. The older keys you miss most come up most. */
 function mixGroup(focus: string[], other: string[], n: number, share = 0.55) {
   if (!other.length) return group(focus, n);
+  const pickOther = weightedPicker(other);
   let s = '';
-  for (let i = 0; i < n; i++) s += Math.random() < share ? pick(focus) : pick(other);
+  for (let i = 0; i < n; i++) s += Math.random() < share ? pick(focus) : pickOther();
   if (![...s].some((c) => focus.includes(c))) s = s.slice(0, -1) + pick(focus);
   return s;
 }
@@ -325,9 +352,9 @@ function sample<T>(arr: T[], n: number): T[] {
   }
   return out;
 }
-/* Pick a key, leaning toward the ones you miss most. */
+/* Pick a key, leaning hard toward the ones you have been missing lately (10% misses ≈ 3× as often). */
 function weightedPicker(keys: string[]) {
-  const w = keys.map((k) => 1 + store.missRate(k) * 12);
+  const w = keys.map((k) => 1 + store.weakness(k) * 20);
   const total = w.reduce((a, b) => a + b, 0);
   return () => {
     let r = Math.random() * total;
@@ -371,6 +398,45 @@ function split(keys: string[]) {
 function olderKeys(L: Lesson, keys: string[]) {
   const digits = keys.length && keys.every(isDigit);
   return [...L.allowed].filter((c) => !keys.includes(c) && (digits ? isDigit(c) : letterish(c)));
+}
+
+/* ---------- Adapting to you ---------- */
+const WEAK_MIN = 0.04; // a key missed less often than this isn't a weak key
+/* The keys among `keys` you have been missing most lately, worst first. */
+export function weakKeys(keys: string[], n = 3) {
+  return keys
+    .map((k) => [k, store.weakness(k)] as const)
+    .filter(([, w]) => w >= WEAK_MIN)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, n)
+    .map(([k]) => k);
+}
+/* Short groups that pair a weak old key with the new keys (a e a, ;i;i), so the weak key gets fixed
+   in the new context instead of in isolation. */
+function weakDrills(nk: string[], weak: string[], n: number) {
+  const g: string[] = [];
+  for (let i = 0; i < n && weak.length && nk.length; i++) {
+    const w = weak[i % weak.length];
+    const k = pick(nk);
+    g.push(pick([`${w}${k}${w}`, `${k}${w}${k}${w}`, `${w}${w}${k}`, `${w}${k}${k}${w}`, `${k}${w}${w}${k}`]));
+  }
+  return g;
+}
+/* The older keys this lesson leans on because you have been missing them: what "tuned to you" shows.
+   Medium, Hard and the Final use the keys before this stage; the gate game uses everything it can drop. */
+export function tunedFor(L: Lesson): string[] {
+  if (L.free) return [];
+  if (L.kind === 'practice' || L.kind === 'final') {
+    const { letters, caps } = split(L.focus || L.stageKeys);
+    if (caps.length || !letters.length) return [];
+    return weakKeys(olderKeys(L, letters));
+  }
+  if (L.kind === 'game' && L.level === 'gate') { const k = gameKeys(L); return weakKeys(k.unitK.concat(k.older)); }
+  return [];
+}
+/* Your weakest keys over everything learned so far: what the next stage will lean on. */
+export function weakestSoFar(L: Lesson, n = 3) {
+  return weakKeys([...L.allowed].filter((c) => letterish(c) || isDigit(c)), n);
 }
 
 /* Basic: only the new keys, lots of repetition. */
@@ -433,9 +499,13 @@ function genPractice(L: Lesson) {
         }
       }
       for (let i = 0; i < n; i++) g.push(mixGroup(letters, older, hard ? randInt(4, 6) : randInt(3, 5), hard ? 0.5 : 0.6));
+      // the old keys you keep missing, drilled right next to the new ones
+      const weak = tunedFor(L);
+      g.push(...weakDrills(letters, weak, weak.length ? (hard ? 5 : 6) : 0));
       if (!digits) {
         const ws = wordPool(L).filter((w) => letters.some((k) => w.includes(k)));
-        if (ws.length >= 4) sample(ws, Math.min(hard ? 16 : 6, ws.length)).forEach((w) => g.push(w));
+        const m = Math.min(hard ? 16 : 6, ws.length);
+        if (ws.length >= 4) leanWords(ws, weak, m).forEach((w) => g.push(w));
       } else if (hard) {
         const pool = wordPool(L);
         for (let i = 0; i < 6; i++) g.push(`${pick(pool) || 'at'} ${mixGroup(letters, older, randInt(2, 4))}`);
@@ -450,6 +520,13 @@ function genPractice(L: Lesson) {
   // reach drills start with one slow reach per new key, then everything is mixed
   const head = L.variant === 'reach' ? letters.filter((k) => homeOf(k) && homeOf(k) !== k && L.allowed.has(homeOf(k))).length : 0;
   return g.slice(0, head).concat(shuffle(g.slice(head))).join(' ');
+}
+
+/* n words from ws, about half of them carrying a weak key when there are enough. */
+function leanWords(ws: string[], weak: string[], n: number) {
+  const hit = weak.length ? ws.filter((w) => weak.some((k) => w.includes(k))) : [];
+  const a = hit.length >= 3 ? sample(hit, Math.ceil(n / 2)) : [];
+  return a.concat(sample(ws.filter((w) => !a.includes(w)), n - a.length));
 }
 
 /* The home key a finger rests on (d for e and c, j for u, y, m…). */
@@ -488,11 +565,12 @@ function pickAnchors(L: Lesson, newKeys: string[]) {
 function genAnchor(L: Lesson): Built {
   const keys = L.focus || L.stageKeys;
   const { letters } = split(keys);
-  if (!letters.length) return { text: genPractice(Object.assign({}, L, { variant: undefined })), anchors: [] };
+  if (!letters.length) return { text: genPractice(Object.assign({}, L, { variant: undefined })), anchors: [], tuned: [] };
   const digits = letters.every(isDigit);
   const family = [...L.allowed].filter((c) => (digits ? isDigit(c) : letterish(c)));
   const pool = digits ? [] : wordPool(L);
   const chosen = pickAnchors(L, letters);
+  const weak = tunedFor(L);
   const groups = chosen.length >= 3 ? 9 : 13; // about the same length whether the anchor moves once or twice
   const segs: { key: string; text: string }[] = [];
   for (const anchor of chosen) {
@@ -503,8 +581,9 @@ function genAnchor(L: Lesson): Built {
     const older = family.filter((c) => ok(c) && !letters.includes(c));
     const g: string[] = [];
     for (let i = 0; i < groups; i++) g.push(mixGroup(nk, older, randInt(3, 5), older.length ? 0.55 : 1));
+    g.push(...weakDrills(nk, weak.filter(ok), 2));
     const ws = pool.filter((w) => [...w].every(ok) && nk.some((k) => w.includes(k)));
-    if (ws.length >= 3) sample(ws, Math.min(chosen.length >= 3 ? 4 : 5, ws.length)).forEach((w) => g.push(w));
+    if (ws.length >= 3) leanWords(ws, weak.filter(ok), Math.min(chosen.length >= 3 ? 4 : 5, ws.length)).forEach((w) => g.push(w));
     segs.push({ key: anchor, text: shuffle(g).join(' ') });
   }
   const anchors: Anchor[] = [];
@@ -514,7 +593,33 @@ function genAnchor(L: Lesson): Built {
     anchors.push({ from: text.length, to: text.length + sg.text.length, key: sg.key });
     text += sg.text;
   });
-  return { text, anchors };
+  return { text, anchors, tuned: weak };
+}
+
+/* Hard: draw a twist (never the one you just had), then build the text for it. */
+const lastTwist = new Map<string, Twist>();
+function genHard(L: Lesson): Built {
+  const { letters, caps } = split(L.focus || L.stageKeys);
+  const opts: Twist[] = ['pacer', 'fog', 'slip'];
+  if (letters.length && !caps.length) opts.push('anchor');
+  const prev = lastTwist.get(L.id);
+  let twist = pick(opts.filter((t) => t !== prev));
+  lastTwist.set(L.id, twist);
+  if (twist === 'anchor') {
+    const b = genAnchor(L);
+    if (b.anchors.length) return { ...b, twist };
+    twist = 'pacer';
+  }
+  const tuned = tunedFor(L);
+  // one slip is short (one mistake ends it); the others are about as long as an anchor run
+  const parts = genPractice(L).split(' ');
+  const n = twist === 'slip' ? 14 : 24;
+  const text = parts.length > n + 4 ? parts.slice(0, n).join(' ') : parts.join(' ');
+  return {
+    text, anchors: [], twist, tuned,
+    pacer: twist === 'pacer' ? Math.max(6, Math.round(L.goalWpm * 0.65)) : undefined,
+    fog: twist === 'fog' ? 3 : undefined,
+  };
 }
 
 /* Final: the stage's keys under pressure, mixed with everything learned so far. No keyboard, 3 strikes. */
@@ -528,10 +633,14 @@ function genFinal(L: Lesson) {
   const g: string[] = [];
   const ws = letters.every(isDigit) ? [] : wordPool(L).filter((w) => letters.some((k) => w.includes(k)));
   const wordShare = ws.length >= 6 ? 0.45 : 0;
+  const weak = tunedFor(L);
+  const weakWs = ws.filter((w) => weak.some((k) => w.includes(k)));
   for (let i = 0; i < n; i++) {
-    if (Math.random() < wordShare) g.push(pick(ws));
+    if (Math.random() < wordShare) g.push(pick(weakWs.length >= 3 && Math.random() < 0.5 ? weakWs : ws));
     else g.push(older.length ? mixGroup(letters, older, randInt(4, 6), 0.5) : group(letters, randInt(4, 7)));
   }
+  // a few spots go to the old keys you keep missing, paired with the new ones
+  weakDrills(letters, weak, weak.length ? 4 : 0).forEach((d) => { g[randInt(0, g.length - 1)] = d; });
   punct.forEach((p) => { for (let i = 0; i < 4; i++) g[randInt(0, g.length - 1)] = attach(p, L); });
   return g.join(' ');
 }
@@ -625,8 +734,8 @@ export function text(L: Lesson) {
 
 /* Text plus any anchor-hold stretches. Lessons call this; fresh text on every attempt. */
 export function build(L: Lesson): Built {
-  if (L.kind === 'practice' && L.variant === 'anchor') return genAnchor(L);
-  return { text: text(L), anchors: [] };
+  if (isTwisty(L)) return genHard(L);
+  return { text: text(L), anchors: [], tuned: tunedFor(L) };
 }
 
 /* Text for a race against the rival. */
@@ -648,28 +757,38 @@ export function raceText(L: Lesson) {
 export interface GameConfig {
   game: string; mode: string; chars: string[]; words: string[]; goal: number; req?: Req;
   rival?: number; text: (() => string) | null; lesson?: Lesson; key: string; setId?: string; setLabel?: string;
+  /* Older keys you have been missing, which this game drops more often. */
+  tuned?: string[];
 }
-export function gameConfig(L: Lesson): GameConfig {
-  // The gate game drills this stage's keys hardest, then the rest of the unit, then everything older.
+/* The keys a gate game can drop: this stage's, the rest of the unit's, and the older ones (minus lava). */
+function gameKeys(L: Lesson) {
   const typeable = (c: string) => c.length === 1 && c !== ' ' && (letterish(c) || isDigit(c) || isUpper(c));
+  const off = (c: string) => L.game !== 'lava' || !HOME_ROW.includes(c.toLowerCase());
   const stageK = L.stageKeys.filter(typeable);
   const unitK = L.unitKeys.filter((c) => typeable(c) && !stageK.includes(c));
   const digits = (stageK.length ? stageK : unitK).every(isDigit);
   const older = [...L.allowed].filter((c) => (digits ? isDigit(c) : letterish(c)) && !stageK.includes(c) && !unitK.includes(c));
-  let chars = stageK.concat(stageK, stageK, unitK, unitK, older);
-  if (!chars.length) chars = [...L.allowed].filter(letterish);
+  return { stageK: stageK.filter(off), unitK: unitK.filter(off), older: older.filter(off), off };
+}
+export function gameConfig(L: Lesson): GameConfig {
+  // The gate game drills this stage's keys hardest, then the rest of the unit, then everything older,
+  // and the older keys you keep missing fall as often as the new ones.
+  const { stageK, unitK, older, off } = gameKeys(L);
+  const tuned = L.level === 'gate' ? tunedFor(L) : [];
+  let chars = stageK.concat(stageK, stageK, unitK, unitK, older, tuned, tuned, tuned);
+  if (!chars.length) chars = [...L.allowed].filter(letterish).filter(off);
   let words = wordPool(L);
   let mode = L.mode as string;
   if (L.game === 'lava') {
     // the home row is lava: targets only use keys off the home row, and words never need a home key
-    const off = (c: string) => !HOME_ROW.includes(c.toLowerCase());
-    chars = chars.filter(off);
     words = words.filter((w) => [...w].every(off));
     if (words.length < 8) mode = 'letters';
   }
+  // words mode: words with a weak key come up twice as often
+  if (tuned.length) words = words.concat(words.filter((w) => tuned.some((k) => w.includes(k))));
   return {
     game: L.game as string, mode, chars, words, goal: L.goal || 0, req: L.req,
-    rival: L.rival, text: L.game === 'race' ? () => raceText(L) : null, key: L.id,
+    rival: L.rival, text: L.game === 'race' ? () => raceText(L) : null, key: L.id, tuned,
   };
 }
 
@@ -697,7 +816,7 @@ export function weakLesson(): Lesson {
   const weakL: Lesson = Object.assign({}, base, {
     id: 'weak', kind: 'review', level: 'review', levelLabel: 'Revision', title: 'Weak keys revision', label: 'Weak keys',
     count: 34, req: { acc: 96, wpm: 0, reps: 1 }, free: true, index: -1,
-    unitKeys: [...base.allowed].filter((c) => c !== ' ').sort((a, b) => store.missRate(b) - store.missRate(a)).slice(0, 8),
+    unitKeys: [...base.allowed].filter((c) => c !== ' ').sort((a, b) => store.weakness(b) - store.weakness(a)).slice(0, 8),
   });
   if (!weakL.unitKeys.length) weakL.unitKeys = ['f', 'j'];
   return weakL;
