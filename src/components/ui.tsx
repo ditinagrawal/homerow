@@ -51,10 +51,10 @@ export function ResultStars({ count, delay = 450, step = 260, burst = true }: { 
 }
 
 /* A modal card over the screen. */
-export function Overlay({ labelledBy, children }: { labelledBy?: string; children: ReactNode }) {
+export function Overlay({ labelledBy, wide = false, children }: { labelledBy?: string; wide?: boolean; children: ReactNode }) {
   return (
     <div className="overlay" role="dialog" aria-modal="true" aria-labelledby={labelledBy}>
-      <div className="card">{children}</div>
+      <div className={`card${wide ? ' card--wide' : ''}`}>{children}</div>
     </div>
   );
 }

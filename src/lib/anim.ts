@@ -4,7 +4,7 @@
 /* Animated explainers for the theory chapters (port of anim.js). Each scene is a small looping "video" built from
    SVG/DOM, with captions, pause and replay. play(box, spec, { caption }) → { pause, resume, restart, destroy }.
    This is an imperative engine on purpose: the <AnimPlayer> component mounts it into a box it owns. */
-import { info } from './keyboard';
+import { info, moveFor } from './keyboard';
 import { reducedMotion } from './util';
 
 export interface AnimPlayer { pause(): void; resume(): void; restart(): void; destroy(): void }
@@ -190,6 +190,20 @@ function reachVerb(id: string) {
 }
 const label = (id: string) => (({ ' ': 'Space', ShiftLeft: 'Left Shift', ShiftRight: 'Right Shift' } as Record<string, string>)[id] || (id.length === 1 ? id.toUpperCase() : id));
 
+/* An arrow from (x1,y1) to (x2,y2), drawn with its own head so it can take any colour. */
+function arrowEl(parent: any, x1: number, y1: number, x2: number, y2: number, cls = '') {
+  const g = svgEl('g', { class: `akr-arrow ${cls}` }, parent);
+  const a = Math.atan2(y2 - y1, x2 - x1);
+  const sx = x1 + Math.cos(a) * 13, sy = y1 + Math.sin(a) * 13;
+  const ex = x2 - Math.cos(a) * 9, ey = y2 - Math.sin(a) * 9;
+  const bx = ex - Math.cos(a) * 9, by = ey - Math.sin(a) * 9;
+  const px = -Math.sin(a) * 6, py = Math.cos(a) * 6;
+  svgEl('line', { x1: sx, y1: sy, x2: bx, y2: by }, g);
+  svgEl('polygon', { points: `${ex},${ey} ${bx + px},${by + py} ${bx - px},${by - py}` }, g);
+  return g;
+}
+const fingerTitle = (f: string) => { const n = info(HOME[f]).fingerName; return n.charAt(0).toUpperCase() + n.slice(1); };
+
 /* ---------- Scenes ---------- */
 const scenes: Record<string, (S: any, spec: any) => void> = {
   /* Hands land on the home row; optional bump focus. */
@@ -231,6 +245,217 @@ const scenes: Record<string, (S: any, spec: any) => void> = {
       steps.push({ d: 520, cap: id === home ? `${label(id)}: ${name} taps, others stay still` : `${label(id)}: ${name} ${verb} from ${label(home)}`, run: () => { H.to(f, id); K[id].g.classList.add('is-hl'); } });
       steps.push({ d: 380, run: () => { press(K, id); H.tap(f); } });
       steps.push({ d: 700, run: () => { H.home(f); K[id].g.classList.remove('is-hl'); } });
+    });
+    S.steps(steps);
+  },
+
+  /* Close-up of one or more reaches from above: the path from home, the finger travelling, the other fingers
+     staying put, then the typical mistakes. spec: { keys, mistakes?, only?: 'moves' | 'mistakes', brief? } */
+  keyReach(S, spec) {
+    const keys: string[] = spec.keys || [];
+    const { svg, K } = kbSvg(S, { rows: [1, 2, 3, 4] });
+    const H = hands(S, svg, K);
+    const fx = svgEl('g', { class: 'akr-fx' }, svg); // above the hands, so the path stays visible
+    const rings = {};
+    FINGERS.forEach((f) => { const k = K[HOME[f]]; rings[f] = svgEl('circle', { cx: k.cx, cy: k.cy, r: 17, class: 'akr-stay' }, fx); });
+    let marks: any[] = [];
+    const clear = () => {
+      marks.forEach((m) => m.remove());
+      marks = [];
+      Object.values(rings).forEach((r: any) => r.classList.remove('is-on'));
+      Object.values(K).forEach((k: any) => k.g.classList.remove('is-hl', 'is-bad'));
+      Object.values(H.F).forEach((p: any) => p.tip.classList.remove('is-wrong'));
+      H.side('both', 0, 1);
+    };
+    const path = (id: string, f: string, bad = false) => {
+      const h = K[HOME[f]], k = K[id];
+      if (!h || !k) return;
+      // bottom-row keys sit under a gap in the home row: show it
+      if (ROW_OF[id] === 3 && !bad) marks.push(svgEl('line', { x1: k.cx, y1: h.y - 2, x2: k.cx, y2: k.cy - 10, class: 'akr-gap' }, fx));
+      marks.push(arrowEl(fx, h.cx, h.cy, k.cx, k.cy, bad ? 'is-bad' : ''));
+    };
+    const stay = (f: string, on = true) => FINGERS.filter((x) => x[0] === f[0] && x !== f).forEach((x) => rings[x].classList.toggle('is-on', on));
+    const others = (f: string) => FINGERS.filter((x) => x[0] === f[0] && x !== f).map((x) => label(HOME[x])).join(' ');
+    const brief = !!spec.brief;
+    const steps: any[] = [{ d: 500, run: () => { clear(); H.homeAll(); } }];
+
+    if (spec.only !== 'mistakes') {
+      keys.forEach((id) => {
+        const f = fingerOf(id);
+        const m = moveFor(id);
+        if (!f || !m) return;
+        const home = HOME[f];
+        steps.push({ d: brief ? 1300 : 1700, cap: `${label(id)}: ${info(id).fingerName}, starting on ${label(home)}`, run: () => { clear(); K[home].g.classList.add('is-hl'); K[id].g.classList.add('is-hl'); path(id, f); } });
+        steps.push({ d: brief ? 1500 : 1900, cap: `${m.verb.charAt(0).toUpperCase() + m.verb.slice(1)}, ${m.text.split(', ')[1]}`, run: () => { H.to(f, id); stay(f); } });
+        steps.push({ d: 450, run: () => { press(K, id); H.tap(f); } });
+        if (!brief) steps.push({ d: 1700, cap: `${others(f)} stay where they are. Only one finger moves` });
+        steps.push({ d: 1100, cap: `Back to ${label(home)}${home === 'f' || home === 'j' ? ': feel the bump' : ''}`, run: () => { H.home(f); } });
+        // a few slow repeats, the way you'd practise it
+        const rep = `${label(home)} ${label(id)} `.repeat(2).trim();
+        steps.push({ d: 200, cap: `Slowly: ${rep}`, run: () => { marks.forEach((x) => x.remove()); marks = []; } });
+        for (let r = 0; r < 2; r++) {
+          steps.push({ d: 420, run: () => H.to(f, id) });
+          steps.push({ d: 240, run: () => { press(K, id); H.tap(f); } });
+          steps.push({ d: 520, run: () => H.home(f) });
+        }
+        steps.push({ d: 400, run: () => stay(f, false) });
+      });
+    }
+
+    if (spec.only !== 'moves') {
+      (spec.mistakes || []).forEach((mk: any) => {
+        const id = mk.key;
+        const f = fingerOf(id);
+        const home = HOME[f];
+        const m = moveFor(id);
+        if (mk.kind === 'slide') {
+          const side = f[0];
+          steps.push({ d: 2000, cap: `✗ Pulling the whole hand down a row to reach ${label(id)}…`, run: () => { clear(); H.side(side, U, 1); } });
+          steps.push({ d: 2300, cap: `…now every finger is off home, so the keys you type next come out wrong`, run: () => { FINGERS.filter((x) => x[0] === side).forEach((x) => K[HOME[x]].g.classList.add('is-bad')); } });
+          steps.push({ d: 1500, cap: `✓ Keep the hand where it is. Just the ${info(id).fingerName} curls`, run: () => { clear(); stay(f); path(id, f); } });
+          steps.push({ d: 500, run: () => H.to(f, id) });
+          steps.push({ d: 400, run: () => { press(K, id); H.tap(f); } });
+          steps.push({ d: 900, run: () => H.home(f) });
+        } else if (mk.kind === 'finger') {
+          const w = mk.wrong;
+          steps.push({ d: 2000, cap: `✗ ${fingerTitle(w)} taking ${label(id)}`, run: () => { clear(); H.F[w].tip.classList.add('is-wrong'); K[id].g.classList.add('is-bad'); H.to(w, id); } });
+          steps.push({ d: 400, run: () => { press(K, id); H.tap(w); } });
+          steps.push({ d: 2100, cap: w[0] === f[0] ? `That pulls it off ${label(HOME[w])}, and ${label(id)} isn't its key` : `${label(id)} is a ${f[0] === 'l' ? 'left' : 'right'}-hand key, even though it looks closer`, run: () => { H.home(w); } });
+          steps.push({ d: 1600, cap: `✓ ${label(id)} belongs to the ${info(id).fingerName}: ${m ? m.text : ''}`, run: () => { clear(); stay(f); path(id, f); } });
+          steps.push({ d: 500, run: () => H.to(f, id) });
+          steps.push({ d: 400, run: () => { press(K, id); H.tap(f); } });
+          steps.push({ d: 900, run: () => H.home(f) });
+        } else if (mk.kind === 'key') {
+          const w = mk.wrong;
+          steps.push({ d: 2100, cap: `✗ Reaching the wrong way lands on ${label(w)}`, run: () => { clear(); H.F[f].tip.classList.add('is-wrong'); K[w].g.classList.add('is-bad'); path(w, f, true); H.to(f, w); } });
+          steps.push({ d: 400, run: () => { press(K, w); H.tap(f); } });
+          steps.push({ d: 800, run: () => H.home(f) });
+          steps.push({ d: 2000, cap: `✓ ${label(id)}: ${m ? m.text : ''}`, run: () => { clear(); stay(f); path(id, f); } });
+          steps.push({ d: 500, run: () => H.to(f, id) });
+          steps.push({ d: 400, run: () => { press(K, id); H.tap(f); } });
+          steps.push({ d: 900, run: () => H.home(f) });
+        } else if (mk.kind === 'pushoff') {
+          steps.push({ d: 2100, cap: `✗ Pushing off ${label(home)} presses it on the way: you get "${home}${id}"`, run: () => { clear(); K[home].g.classList.add('is-bad'); press(K, home); H.F[f].tip.classList.add('is-wrong'); } });
+          steps.push({ d: 500, run: () => H.to(f, id) });
+          steps.push({ d: 900, run: () => { press(K, id); H.tap(f); } });
+          steps.push({ d: 700, run: () => H.home(f) });
+          steps.push({ d: 1800, cap: `✓ Lift the finger a hair first, then curl down to ${label(id)}`, run: () => { clear(); stay(f); path(id, f); } });
+          steps.push({ d: 500, run: () => H.to(f, id) });
+          steps.push({ d: 400, run: () => { press(K, id); H.tap(f); } });
+          steps.push({ d: 900, run: () => H.home(f) });
+        }
+      });
+    }
+    S.steps(steps);
+  },
+
+  /* Side view of one finger: curling in for the bottom row (knuckle still), stretching out for the top row,
+     and the mistake of pulling the whole hand back. spec: { finger, f, keys: { top, home, bottom }, swing? } */
+  curl(S, spec) {
+    const kind = spec.finger || 'index';
+    const scale = ({ index: 1, middle: 1.08, ring: 1, pinky: 0.84 } as any)[kind] || 1;
+    const keys = spec.keys || { top: 'R', home: 'F', bottom: 'V' };
+    const svg = svgEl('svg', { viewBox: '30 30 450 200', class: 'anim-scene anim-curl', role: 'img', 'aria-label': `Side view of the ${kind} finger reaching ${keys.bottom}` }, S.el);
+    const X = { num: 78, top: 118, home: 158, bottom: 198, space: 250 };
+    svgEl('line', { x1: 30, y1: 204, x2: 480, y2: 204, class: 'cu-desk' }, svg);
+    svgEl('rect', { x: 52, y: 186, width: 230, height: 18, rx: 6, class: 'cu-base' }, svg);
+    const caps: any = {};
+    ([['num', '', X.num, 36], ['top', keys.top, X.top, 36], ['home', keys.home, X.home, 36], ['bottom', keys.bottom, X.bottom, 36], ['space', '', X.space, 56]] as any[]).forEach(([id, lab, cx, w]) => {
+      const g = svgEl('g', { class: `cu-key cu-key--${id}` }, svg);
+      svgEl('rect', { x: cx - w / 2, y: 169, width: w, height: 18, rx: 4, class: 'cu-cap' }, g);
+      if (lab) { const t = svgEl('text', { x: cx, y: 179, class: 'cu-lab' }, g); t.textContent = lab; }
+      caps[id] = g;
+    });
+    [['top row', X.top], ['home', X.home], ['bottom', X.bottom]].forEach(([t, x]) => { const e = svgEl('text', { x, y: 220, class: 'cu-row' }, svg); e.textContent = t; });
+    const arm = svgEl('polyline', { class: 'cu-arm' }, svg);
+    const ghost = svgEl('polyline', { class: 'cu-finger cu-ghost' }, svg);
+    const ghostTip = svgEl('circle', { r: 7, class: 'cu-ghost-tip' }, svg);
+    const ghostNote = svgEl('text', { class: 'cu-note' }, svg);
+    const hand = svgEl('polyline', { class: 'cu-hand' }, svg);
+    const finger = svgEl('polyline', { class: `cu-finger f-${spec.f || 'li'}` }, svg);
+    const tipC = svgEl('circle', { r: 9, class: `cu-tip f-${spec.f || 'li'}` }, svg);
+    const knuckle = svgEl('circle', { r: 5, class: 'cu-knuckle' }, svg);
+    const badge = svgEl('text', { x: 40, y: 52, class: 'sc-big' }, svg);
+    const L1 = 78 * scale, L2 = 95 * scale;
+    const base = { mx: 272 - (1 - scale) * 120, my: 112 };
+    const at = { mx: base.mx, tx: X.home, gx: X.home };
+    const to = { mx: base.mx, tx: X.home, gx: X.home };
+    const ty = 167;
+    // 2-joint reach: the knuckle (M) is fixed to the hand, the finger bends to put its tip on the target
+    const solve = (mx: number, my: number, tx: number) => {
+      const dx = tx - mx, dy = ty - my;
+      const d = Math.max(Math.abs(L1 - L2) + 1, Math.min(L1 + L2 - 0.5, Math.hypot(dx, dy)));
+      const a = Math.atan2(dy, dx);
+      const al = Math.acos(Math.max(-1, Math.min(1, (L1 * L1 + d * d - L2 * L2) / (2 * L1 * d))));
+      const p1 = [mx + L1 * Math.cos(a + al), my + L1 * Math.sin(a + al)];
+      const p2 = [mx + L1 * Math.cos(a - al), my + L1 * Math.sin(a - al)];
+      const P = p1[1] < p2[1] ? p1 : p2; // the middle joint rises, like a real finger
+      const b = Math.atan2(ty - P[1], tx - P[0]);
+      const T = [P[0] + L2 * Math.cos(b), P[1] + L2 * Math.sin(b)];
+      const ux = Math.cos(b), uy = Math.sin(b);
+      const D = [P[0] + ux * L2 * 0.58 + uy * 6, P[1] + uy * L2 * 0.58 - ux * 6];
+      return { P, D, T };
+    };
+    const pts = (arr: number[][]) => arr.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
+    S.frame((_, dt) => {
+      const k = reducedMotion() ? 1 : 1 - Math.exp(-dt * 7);
+      at.mx = lerp(at.mx, to.mx, k); at.tx = lerp(at.tx, to.tx, k); at.gx = lerp(at.gx, to.gx, k);
+      const my = base.my;
+      const W = [at.mx + 128, my + 22];
+      arm.setAttribute('points', pts([W, [W[0] + 90, W[1] + 14]]));
+      hand.setAttribute('points', pts([W, [at.mx, my]]));
+      const g = solve(at.mx - 7, my - 8, at.gx);
+      ghost.setAttribute('points', pts([[at.mx - 7, my - 8], g.P, g.D, g.T]));
+      ghostTip.setAttribute('cx', g.T[0].toFixed(1)); ghostTip.setAttribute('cy', g.T[1].toFixed(1));
+      ghostNote.setAttribute('x', (g.T[0] - 4).toFixed(1)); ghostNote.setAttribute('y', '146');
+      const f = solve(at.mx, my, at.tx);
+      finger.setAttribute('points', pts([[at.mx, my], f.P, f.D, f.T]));
+      tipC.setAttribute('cx', f.T[0].toFixed(1)); tipC.setAttribute('cy', f.T[1].toFixed(1));
+      knuckle.setAttribute('cx', at.mx.toFixed(1)); knuckle.setAttribute('cy', my.toFixed(1));
+    });
+    const tap = (id: string) => { caps[id].classList.add('is-down'); setTimeout(() => caps[id].classList.remove('is-down'), 220); };
+    const set = (tx: number, slide = false) => {
+      to.tx = tx;
+      to.mx = base.mx + (slide ? X.bottom - X.home : 0);
+      to.gx = X.home + (slide ? X.bottom - X.home : 0);
+      ghost.classList.toggle('is-bad', slide); ghostTip.classList.toggle('is-bad', slide);
+      ghostNote.textContent = slide ? 'off home!' : '';
+      badge.textContent = slide ? '✗ Hand pulled back' : '';
+      badge.setAttribute('class', `sc-big ${slide ? 'is-bad' : ''}`);
+    };
+    const swing = spec.swing ? `, swinging ${spec.swing}` : '';
+    S.steps([
+      { d: 2300, cap: `${spec.label || 'Fingertip'} rests on ${keys.home}. The faint finger behind it is a neighbour, resting on home too`, run: () => set(X.home) },
+      { d: 700, cap: `Bottom row: curl the finger in toward your palm${swing}…`, run: () => set(X.bottom) },
+      { d: 2200, cap: `…onto ${keys.bottom}. The knuckle (the dot) doesn't move. Neither does the hand`, run: () => tap('bottom') },
+      { d: 1500, cap: `Uncurl straight back to ${keys.home}`, run: () => set(X.home) },
+      { d: 700, cap: `Compare the top row: there the finger stretches out…`, run: () => set(X.top) },
+      { d: 1700, cap: `…to ${keys.top}. Out for the top row, in for the bottom row`, run: () => tap('top') },
+      { d: 1300, cap: `Back home`, run: () => set(X.home) },
+      { d: 3300, cap: `✗ Don't pull the whole hand back to reach ${keys.bottom}: every other finger leaves home with it`, run: () => { set(X.home, true); setTimeout(() => tap('bottom'), 600); } },
+      { d: 2200, cap: '✓ Hand still, one finger curls in and comes back. That is the whole movement', run: () => set(X.home) },
+    ]);
+  },
+
+  /* Every bottom-row key: an arrow from its home key, one at a time, then the gap rule. */
+  bottomMap(S) {
+    const { svg, K } = kbSvg(S, { rows: [1, 2, 3], withHands: false });
+    const fx = svgEl('g', { class: 'akr-fx' }, svg);
+    const pairs = [['a', 'z'], ['s', 'x'], ['d', 'c'], ['f', 'v'], ['f', 'b'], ['j', 'n'], ['j', 'm'], ['k', ','], ['l', '.'], [';', '/']];
+    let marks: any[] = [];
+    const clear = () => { marks.forEach((m) => m.remove()); marks = []; Object.values(K).forEach((k: any) => k.g.classList.remove('is-zone', 'is-hl')); };
+    const steps: any[] = [{ d: 1200, cap: 'Where each bottom key is, from the home key above it', run: () => { clear(); svg.classList.add('is-zones'); } }];
+    pairs.forEach(([h, id]) => {
+      const m = moveFor(id);
+      steps.push({
+        d: id === 'b' || id === 'n' ? 2300 : 1500,
+        cap: `${label(id)}: ${info(id).fingerName}, ${m ? m.text : ''}${id === 'n' ? '. The only one that leans left' : id === 'b' ? '. The longest one' : ''}`,
+        run: () => { K[h].g.classList.add('is-hl'); K[id].g.classList.add('is-zone'); marks.push(arrowEl(fx, K[h].cx, K[h].cy, K[id].cx, K[id].cy)); },
+      });
+    });
+    steps.push({
+      d: 4200, cap: 'Every bottom key sits under a gap in the home row: Z under A|S, V under F|G, M under J|K…',
+      run: () => pairs.forEach(([h, id]) => { const k = K[id]; marks.push(svgEl('line', { x1: k.cx, y1: K[h].y - 2, x2: k.cx, y2: k.cy - 10, class: 'akr-gap' }, fx)); }),
     });
     S.steps(steps);
   },
@@ -330,7 +555,7 @@ const scenes: Record<string, (S: any, spec: any) => void> = {
   /* The course structure lighting up. */
   path(S) {
     const nodes = [
-      ['theory', 'Theory', 0], ['basic', 'Basic', 2], ['medium', 'Medium', 2], ['hard', 'Hard', 2], ['gate', 'Gate game', 0], ['review', 'Review', 0], ['boss', 'Boss race', 0],
+      ['theory', 'Theory', 0], ['basic', 'Basic', 2], ['medium', 'Medium', 2], ['hard', 'Hard', 2], ['gate', 'Test game', 0], ['boss', 'Final', 0],
     ];
     const row = document.createElement('div');
     row.className = 'anim-path';
@@ -339,8 +564,8 @@ const scenes: Record<string, (S: any, spec: any) => void> = {
     const els = Array.from(row.querySelectorAll('.ap-node'));
     const lines = Array.from(row.querySelectorAll('.ap-line'));
     const caps = {
-      theory: 'Learn the idea first', basic: 'Only the new keys', medium: 'Mixed with keys you know', hard: 'Longer, faster, real words',
-      gate: 'Win the game to move on', review: 'Older keys come back', boss: 'Beat the rival to finish the unit',
+      theory: 'Learn the idea first', basic: 'Only the new keys', medium: 'Mixed with keys you know', hard: 'A random twist every attempt',
+      gate: 'Win the game to move on', boss: 'No keyboard on screen, 3 strikes and you\'re out',
     };
     const steps = [{ d: 500, cap: 'One stage of the course', run: () => { els.forEach((e) => e.classList.remove('is-on', 'is-now')); row.querySelectorAll('.ap-pips i').forEach((p) => p.classList.remove('on')); lines.forEach((l) => l.classList.remove('is-on')); } }];
     nodes.forEach(([lvl, , reps], i) => {

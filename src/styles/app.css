@@ -1236,6 +1236,50 @@ input[type="range"] { accent-color: var(--color-accent-2-deep); width: 150px; }
 .atip.is-tap { animation: tap 220ms var(--ease-out); transform-box: fill-box; transform-origin: center; }
 @keyframes tap { 50% { transform: scale(0.7); } }
 
+/* Key close-ups (keyReach, bottomMap): the path from home, anchored fingers, mistakes */
+.akr-arrow line { stroke: var(--color-ink); stroke-width: 3.5; stroke-linecap: round; }
+.akr-arrow polygon { fill: var(--color-ink); }
+.akr-arrow.is-bad line { stroke: var(--color-accent-3); stroke-dasharray: 5 4; }
+.akr-arrow.is-bad polygon { fill: var(--color-accent-3); }
+.akr-gap { stroke: var(--color-ink-3); stroke-width: 1.5; stroke-dasharray: 3 3; }
+.akr-stay { fill: none; stroke: var(--color-mint-deep); stroke-width: 3; opacity: 0; transition: opacity 200ms var(--ease-out); }
+.akr-stay.is-on { opacity: 0.9; animation: stay-pulse 1.1s var(--ease-in-out) infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes stay-pulse { 50% { transform: scale(1.12); } }
+.akey.is-bad .akey-face { fill: var(--color-accent-3-tint); stroke: var(--color-accent-3); stroke-width: 2; }
+.atip.is-wrong { fill: var(--color-accent-3); }
+
+/* Side view of a finger (curl) */
+.cu-desk { stroke: oklch(78% 0.06 70); stroke-width: 4; }
+.cu-base { fill: var(--color-ink-3); }
+.cu-cap { fill: var(--color-surface); stroke: var(--color-line); stroke-width: 1.5; transition: transform 90ms var(--ease-out); }
+.cu-key--home .cu-cap { fill: var(--color-paper-2); }
+.cu-key.is-down .cu-cap, .cu-key.is-down .cu-lab { transform: translateY(3px); }
+.cu-key.is-down .cu-cap { fill: var(--color-accent); }
+.cu-lab { font-family: var(--font-mono); font-size: 11px; font-weight: 700; fill: var(--color-ink-2); text-anchor: middle; dominant-baseline: central; transition: transform 90ms var(--ease-out); }
+.cu-row { font-size: 11px; font-weight: 600; fill: var(--color-ink-3); text-anchor: middle; }
+.cu-arm { fill: none; stroke: oklch(80% 0.07 60); stroke-width: 30; stroke-linecap: round; }
+.cu-hand { fill: none; stroke: oklch(74% 0.08 55); stroke-width: 26; stroke-linecap: round; }
+.cu-finger { fill: none; stroke: oklch(74% 0.08 55); stroke-width: 15; stroke-linecap: round; stroke-linejoin: round; }
+.cu-ghost { stroke: oklch(86% 0.04 60); }
+.cu-ghost.is-bad { stroke: color-mix(in oklch, var(--color-accent-3) 55%, transparent); }
+.cu-ghost-tip { fill: oklch(86% 0.04 60); }
+.cu-ghost-tip.is-bad { fill: var(--color-accent-3); }
+.cu-tip { fill: var(--key-strong); stroke: var(--color-ink); stroke-width: 2; }
+.cu-knuckle { fill: var(--color-surface); stroke: var(--color-ink); stroke-width: 2; }
+.cu-note { font-size: 12px; font-weight: 800; fill: var(--color-accent-3-deep); text-anchor: middle; }
+
+/* Theory: key tables */
+.ktab { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.ktab th { text-align: left; font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.05em; color: var(--color-ink-3); padding: 0 8px 6px 0; }
+.ktab td { padding: 5px 8px 5px 0; border-top: 1px solid var(--color-line); color: var(--color-ink); vertical-align: baseline; }
+.ktab td:first-child { width: 2.6em; }
+
+/* Basic intro: the reach, animated */
+.card--wide { width: min(100%, 680px); }
+.intro-anim .anim { padding: 8px; }
+.intro-anim .anim-bar { margin-top: 8px; }
+.key-move { font-size: var(--text-xs) !important; color: var(--color-ink-3) !important; max-width: 16ch; text-align: center; }
+
 .anim-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .cmp-lane { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 16px; background: var(--color-paper); min-width: 0; }
 .cmp-head { display: flex; flex-direction: column; font-size: var(--text-sm); }

@@ -1,6 +1,8 @@
 /* Theory chapters (port of theory-content.js). Each has slides (an animated visual + reading) and a quiz you must
    get fully right. visual: { type, ...options } is played by lib/anim.ts. body is trusted HTML written here. */
 
+import { info, moveFor } from '../lib/keyboard';
+
 export interface Slide { title: string; visual: { type: string; [k: string]: unknown } | null; icon?: string; body: string }
 export interface Question { q: string; options: string[]; answer: number; why: string }
 export interface Chapter { blurb: string; slides: Slide[]; quiz: Question[] }
@@ -16,6 +18,13 @@ const pc = (pros: string[], cons: string[]) => `
     <div class="dd-col dd-dont dd-con"><h4>Cons (honestly)</h4><ul>${cons.map((x: string) => `<li>${x}</li>`).join('')}</ul></div>
   </div>`;
 const tip = (t: string) => `<p class="tip-box"><b>Tip</b> ${t}</p>`;
+const kn = (k: string) => (k === ';' ? ';' : k.toUpperCase());
+/* Key · finger · movement, straight from the keyboard model (so the text always matches the animations). */
+const keyTable = (keys: string[]) => `
+  <table class="ktab"><thead><tr><th>Key</th><th>Finger</th><th>Movement</th></tr></thead><tbody>${keys.map((k) => {
+    const m = moveFor(k);
+    return `<tr><td><kbd>${kn(k)}</kbd></td><td>${info(k).fingerName.replace(' finger', '')}</td><td>${m ? m.text : 'rests here'}</td></tr>`;
+  }).join('')}</tbody></table>`;
 
 export const theory: Record<string, Chapter> = {
   welcome: {
@@ -39,16 +48,17 @@ export const theory: Record<string, Chapter> = {
       {
         title: 'How this course works',
         visual: { type: 'path' },
-        body: `<p>Every new pair of keys is a <b>stage</b>. You learn it in steps that get harder, and you cannot skip ahead:</p>
+        body: `<p>Every new pair of keys is a <b>stage</b>. You learn it in steps that get harder:</p>
                <ul class="steps">
                  <li><span class="lvl lvl--theory">Theory</span> a short chapter like this one</li>
                  <li><span class="lvl lvl--basic">Basic</span> only the new keys, repeated until they feel easy</li>
                  <li><span class="lvl lvl--medium">Medium</span> the new keys mixed with every key you already know</li>
-                 <li><span class="lvl lvl--hard">Hard</span> a twist: hold an <b>anchor key</b> down while you type, so your hand cannot drift</li>
+                 <li><span class="lvl lvl--hard">Hard</span> a random twist every attempt: hold an <b>anchor key</b>, outrun a <b>pacer</b>, type through <b>fog</b>, or <b>one slip</b> and it's over</li>
                  <li><span class="lvl lvl--gate">Test game</span> a game you must win to move on</li>
                  <li><span class="lvl lvl--final">Final</span> no keyboard on screen, and 3 mistakes ends the run</li>
                </ul>
-               <p>Basic, Medium and Hard need <b>2 clean runs</b>: runs that hit the accuracy and speed bar. After the Final, those keys are yours.</p>`,
+               <p>Basic, Medium and Hard need <b>2 clean runs</b>: runs that hit the accuracy and speed bar. After the Final, those keys are yours.</p>
+               <p>Already know some keys? Every Final is open from the start. Pass one and everything before it counts as done. Lessons also lean on the keys you miss most, so no two learners get the same practice.</p>`,
       },
       {
         title: 'House rules',
@@ -262,25 +272,271 @@ export const theory: Record<string, Chapter> = {
   },
 
   bottomrow: {
-    blurb: 'Curling down to the bottom row, and the whole keyboard map.',
+    blurb: 'The one movement behind every bottom-row key: your hand stays still and one finger curls in.',
     slides: [
       {
-        title: 'Curl down, come back',
-        visual: { type: 'reach', keys: ['v', 'm', 'c', ',', 'x', '.', 'b', 'n', 'z', '/'] },
-        body: `<p>The bottom row is a short <b>curl</b> down and slightly right: <kbd>F</kbd> → <kbd>V</kbd>, <kbd>J</kbd> → <kbd>M</kbd>, <kbd>D</kbd> → <kbd>C</kbd>, <kbd>K</kbd> → <kbd>,</kbd>.</p>
-               <p>The index fingers again own two columns: <kbd>B</kbd> for the left, <kbd>N</kbd> for the right.</p>`,
+        title: 'Curl in, don\'t slide',
+        visual: { type: 'curl', finger: 'index', f: 'li', label: 'Left index', keys: { top: 'R', home: 'F', bottom: 'V' } },
+        body: `<p>Here is the whole secret of the bottom row: <b>your hand doesn't move</b>. All eight fingers stay on the home row, and only the finger that types <b>curls in</b>, pulling its tip back toward your palm. It taps the key and uncurls straight back home.</p>
+               <p>The top row was the opposite movement: the finger <b>stretched out</b>. Out for the top row, in for the bottom row. Same finger, same column.</p>
+               <p>So no, you don't slide your hand down, and you don't place your fingers on the bottom row. Fingers live on the home row, and one at a time they visit the bottom row and come back.</p>
+               ${tip('Try it now without pressing anything: rest on home, curl your left index in until it touches V, then uncurl back onto the F bump. Your palm should not move at all.')}`,
       },
       {
-        title: 'The full finger map',
-        visual: { type: 'zones', rows: [0, 1, 2, 3] },
-        body: `<p>That is every letter. Each finger owns one slanted column, and the index fingers own two. The pinkies also handle the edge keys: Shift, Enter, Tab and the quote key.</p>
-               <p>From here on the course is about combining: capitals, numbers, punctuation and speed.</p>`,
+        title: 'Where every key is',
+        visual: { type: 'bottomMap' },
+        body: `<p>Keyboard rows are staggered. On the top row each key sat a little to the <b>left</b> of its home key. On the bottom row each key sits <b>half a key to the right</b>. A handy landmark: every bottom key sits <b>under a gap</b> in the home row (V under the gap between F and G).</p>
+               <p>Two keys break the pattern. <b>N</b> leans half a key to the <b>left</b> of J, and <b>B</b> is a long reach, a key and a half right of F.</p>
+               ${keyTable(['z', 'x', 'c', 'v', 'b', 'n', 'm', ',', '.', '/'])}`,
+      },
+      {
+        title: 'Lift, curl, tap, come home',
+        visual: { type: 'keyReach', keys: [], only: 'mistakes', mistakes: [{ kind: 'slide', key: 'v' }, { kind: 'pushoff', key: 'c' }] },
+        body: `<ol>
+                 <li><b>Lift</b> the finger a hair, so it isn't pressing its home key. (If C types "dc", this step is missing.)</li>
+                 <li><b>Curl</b> it in toward the key. Only that finger moves.</li>
+                 <li><b>Tap</b> lightly with the fingertip and let go at once.</li>
+                 <li><b>Come home</b>: uncurl back to the home key. Your index fingers can check the bumps on F and J.</li>
+               </ol>
+               ${dd(['Keep your palm and wrist still and floating', 'Let the other fingers rest lightly on their home keys', 'Go slowly: for most people the bottom row is the least practised row'], ['Pull the whole hand toward you', 'Rest your wrist on the desk and pivot from it', 'Leave the finger curled on the bottom row after the tap', 'Look down to find the key'])}
+               <p>For the two long reaches (B and Z) a small tilt of the hand is fine, as long as the other fingers stay over their home keys.</p>`,
+      },
+      {
+        title: 'Right finger, every time',
+        visual: { type: 'zones', rows: [2, 3] },
+        body: `<p>Most bottom-row trouble is a neighbour finger stealing a key. Watch for these:</p>
+               <ul>
+                 <li><b>B is a left-hand key.</b> It is just as far from J as from F, so the right index loves to steal it.</li>
+                 <li><b>C is the middle finger</b>, not the index. C sits exactly between D and F, so the index is just as close.</li>
+                 <li><b>X is the ring finger</b> and <b>Z the pinky</b>. Weak fingers want help from their neighbours. Give them time instead.</li>
+                 <li><b>Comma is the right middle finger, period the right ring finger.</b> You'll type them in every sentence, so get them right now.</li>
+               </ul>
+               ${tip('In every lesson the hint under the text spells out the move for the next key, for example <i>curl down from F, half a key to the right</i>.')}`,
       },
     ],
     quiz: [
-      { q: 'Which finger types M?', options: ['Right index', 'Right middle', 'Left index'], answer: 0, why: 'M is below J.' },
-      { q: 'Which finger types C?', options: ['Left index', 'Left middle', 'Left ring'], answer: 1, why: 'C is below D, the left middle finger.' },
-      { q: 'B is typed by…', options: ['The left index', 'The right index'], answer: 0, why: 'B is on the left side, next to V. Many people wrongly use the right hand for it.' },
+      { q: 'To type V, what moves?', options: ['The whole left hand slides down a row', 'Only the left index curls in; the other fingers stay on home', 'The left index and middle finger together'], answer: 1, why: 'The hand stays put. One finger curls in, taps, and uncurls back to F.' },
+      { q: 'Compared with its home key, a bottom-row key is usually…', options: ['Straight below it', 'Half a key to the right', 'Half a key to the left'], answer: 1, why: 'Rows are staggered, so bottom keys sit half a key right, under a gap in the home row. N is the exception: half a key left of J.' },
+      { q: 'Which finger types B?', options: ['Right index', 'Left index', 'Left middle'], answer: 1, why: 'B is a left-hand key: the left index reaches a key and a half right of F.' },
+      { q: 'You aim for C and get "dc". What went wrong?', options: ['You pushed off D instead of lifting first', 'C is the index finger\'s key', 'You typed too slowly'], answer: 0, why: 'Lift the finger a hair before you curl, so the home key isn\'t pressed on the way.' },
+    ],
+  },
+
+  keysVM: {
+    blurb: 'Both index fingers curl down: F to V, J to M. The movement, the landmarks and the usual mistakes.',
+    slides: [
+      {
+        title: 'Where V and M are',
+        visual: { type: 'keyReach', keys: ['v', 'm'], only: 'moves' },
+        body: `<p><kbd>V</kbd> belongs to your <b>left index finger</b>. From <kbd>F</kbd>, curl down and half a key to the right. V sits under the gap between F and G.</p>
+               <p><kbd>M</kbd> belongs to your <b>right index finger</b>. From <kbd>J</kbd>, curl down and half a key to the right. M sits under the gap between J and K.</p>
+               <p>While an index finger travels, the rest of that hand stays exactly where it is: A S D (or K L ;) stay on their keys, and your thumbs stay over the space bar.</p>
+               ${keyTable(['v', 'm'])}`,
+      },
+      {
+        title: 'The movement',
+        visual: { type: 'curl', finger: 'index', f: 'li', label: 'Left index', keys: { top: 'R', home: 'F', bottom: 'V' } },
+        body: `<p>Watch the knuckle (the dot): it never moves. The finger <b>bends</b> and the tip pulls in toward your palm until it lands on V. Then it straightens back onto the F bump. M is the same movement with the right index from J.</p>
+               <p>The reach is short: about one key toward you. If you feel your whole hand moving, the movement is too big.</p>`,
+      },
+      {
+        title: 'Common mistakes',
+        visual: { type: 'keyReach', keys: ['v', 'm'], only: 'mistakes', mistakes: [{ kind: 'slide', key: 'v' }, { kind: 'key', key: 'm', wrong: 'n' }, { kind: 'finger', key: 'm', wrong: 'rm' }] },
+        body: dd(
+          ['Keep A S D resting while V is typed', 'Aim M half a key right of J, toward K', 'Come back to the bumps after every key'],
+          ['Pull the whole left hand back to reach V', 'Land on N: that is half a key the other way, toward H', 'Type M with the middle finger. M sits between J and K, but it is the index finger\'s key; the middle finger owns the comma'],
+        ),
+      },
+      {
+        title: 'Practise it before the lesson',
+        visual: null,
+        icon: 'keyboard',
+        body: `<ol>
+                 <li>Rest on the home row, eyes on the screen.</li>
+                 <li>Without pressing, curl your left index to V and back to F five times. Feel the edge of the key under your fingertip.</li>
+                 <li>Same with the right index: J to M and back, five times.</li>
+                 <li>Now press, slowly: <code>fvf jmj fvf jmj</code>, landing on the bumps each time.</li>
+               </ol>
+               ${tip('After every V or M your index finger should land back on its bump. If it lands next to the bump, the curl drifted sideways.')}`,
+      },
+    ],
+    quiz: [
+      { q: 'From F, which way is V?', options: ['Straight down', 'Down and half a key to the right', 'Down and half a key to the left'], answer: 1, why: 'Bottom-row keys sit half a key right of their home key. V is under the gap between F and G.' },
+      { q: 'To type M, what moves?', options: ['Only the right index finger', 'The right middle finger', 'The whole right hand, down a row'], answer: 0, why: 'M is the right index finger\'s key. The rest of the hand stays on K L ;.' },
+      { q: 'You reach for M and get N. What happened?', options: ['You curled down-left; M is down and to the right of J', 'You used the wrong hand', 'You pressed too hard'], answer: 0, why: 'From J, N is half a key left and M half a key right.' },
+    ],
+  },
+
+  keysCComma: {
+    blurb: 'The middle fingers curl down: D to C, K to comma. Keep the index fingers out of it.',
+    slides: [
+      {
+        title: 'Where C and comma are',
+        visual: { type: 'keyReach', keys: ['c', ','], only: 'moves' },
+        body: `<p><kbd>C</kbd> belongs to your <b>left middle finger</b>. From <kbd>D</kbd>, curl down and half a key to the right, under the gap between D and F.</p>
+               <p><kbd>,</kbd> (comma) belongs to your <b>right middle finger</b>. From <kbd>K</kbd>, curl down and half a key to the right, under the gap between K and L.</p>
+               <p>Your index fingers stay on F and J the whole time.</p>
+               ${keyTable(['c', ','])}`,
+      },
+      {
+        title: 'The movement',
+        visual: { type: 'curl', finger: 'middle', f: 'lm', label: 'Left middle', keys: { top: 'E', home: 'D', bottom: 'C' } },
+        body: `<p>Same curl as V and M, now with the middle finger: the knuckle stays still, the finger bends, the tip pulls in onto C, and it uncurls back to D.</p>
+               <p>C sits exactly between D and F, so your index finger is just as close to it as your middle finger. That is why the index so often steals C. Keep the index parked on its bump while the middle finger works.</p>`,
+      },
+      {
+        title: 'Common mistakes',
+        visual: { type: 'keyReach', keys: ['c', ','], only: 'mistakes', mistakes: [{ kind: 'finger', key: 'c', wrong: 'li' }, { kind: 'pushoff', key: ',' }] },
+        body: dd(
+          ['Feel the F bump under your index while you type C', 'Lift a hair off K before reaching for the comma', 'Type the comma straight after the word, then a space: <code>yes, no</code>'],
+          ['Let the index finger take C', 'Press K on the way down (you get "k,")', 'Put a space before a comma'],
+        ),
+      },
+      {
+        title: 'Practise it before the lesson',
+        visual: null,
+        icon: 'keyboard',
+        body: `<ol>
+                 <li>Without pressing, curl your left middle finger to C and back to D five times. Check that your index never leaves F.</li>
+                 <li>Right middle finger: K to comma and back, five times.</li>
+                 <li>Now press, slowly: <code>dcd k,k dcd k,k</code>.</li>
+               </ol>
+               ${tip('The comma appears in almost every sentence you will ever type. Ten careful minutes here pay off for years.')}`,
+      },
+    ],
+    quiz: [
+      { q: 'Which finger types C?', options: ['Left index', 'Left middle', 'Left ring'], answer: 1, why: 'C is the left middle finger\'s key, down and half a key right of D.' },
+      { q: 'Why does the index finger often steal C?', options: ['C sits exactly between D and F, so the index is just as close', 'C is on the right hand', 'The index is the strongest finger, so it should'], answer: 0, why: 'Being close doesn\'t make it the index\'s key. The middle finger owns the column E D C.' },
+      { q: 'You type a comma and "k," appears. What went wrong?', options: ['You pushed off K instead of lifting first', 'The comma is the ring finger\'s key', 'You need Shift for the comma'], answer: 0, why: 'Lift the finger a hair, then curl. No weight on the home key.' },
+    ],
+  },
+
+  keysXPeriod: {
+    blurb: 'The ring fingers curl down: S to X, L to period. The least independent fingers need the most patience.',
+    slides: [
+      {
+        title: 'Where X and period are',
+        visual: { type: 'keyReach', keys: ['x', '.'], only: 'moves' },
+        body: `<p><kbd>X</kbd> belongs to your <b>left ring finger</b>. From <kbd>S</kbd>, curl down and half a key to the right, under the gap between S and D.</p>
+               <p><kbd>.</kbd> (period) belongs to your <b>right ring finger</b>. From <kbd>L</kbd>, curl down and half a key to the right, under the gap between L and ;.</p>
+               ${keyTable(['x', '.'])}`,
+      },
+      {
+        title: 'The movement',
+        visual: { type: 'curl', finger: 'ring', f: 'lr', label: 'Left ring', keys: { top: 'W', home: 'S', bottom: 'X' } },
+        body: `<p>The ring finger is the least independent finger: tendons link it to its neighbours, so the middle finger and pinky like to come along. That is normal. Let them twitch if they must, but they shouldn't press anything or leave their keys.</p>
+               <p>Make the curl slowly and deliberately at first. It gets lighter with practice.</p>`,
+      },
+      {
+        title: 'Common mistakes',
+        visual: { type: 'keyReach', keys: ['x', '.'], only: 'mistakes', mistakes: [{ kind: 'finger', key: 'x', wrong: 'lm' }, { kind: 'finger', key: '.', wrong: 'rm' }] },
+        body: dd(
+          ['Keep the middle finger on D (or K) while the ring finger curls', 'Go slower on X and period than on other keys, at first', 'Type the period straight after the word, then a space'],
+          ['Let the middle finger take X or the period', 'Mix up comma (middle finger) and period (ring finger)', 'Drop the wrist to help the ring finger reach'],
+        ),
+      },
+      {
+        title: 'Practise it before the lesson',
+        visual: null,
+        icon: 'keyboard',
+        body: `<ol>
+                 <li>Without pressing, curl your left ring finger to X and back to S five times. Your middle finger stays on D.</li>
+                 <li>Right ring finger: L to period and back, five times.</li>
+                 <li>Then press, slowly: <code>sxs l.l sxs l.l</code>, and a comma/period pair: <code>k,k l.l</code>.</li>
+               </ol>
+               ${tip('Comma and period sit side by side, one finger apart: comma is the middle finger, period the ring finger.')}`,
+      },
+    ],
+    quiz: [
+      { q: 'Which finger types the period?', options: ['Right middle', 'Right ring', 'Right pinky'], answer: 1, why: 'The period is the right ring finger\'s key, down and half a key right of L.' },
+      { q: 'Your middle finger moves a little when your ring finger reaches for X. Is that a problem?', options: ['No, as long as it doesn\'t press anything or leave D', 'Yes, it means you are using the wrong finger', 'Yes, let the middle finger type X instead'], answer: 0, why: 'The ring finger is linked to its neighbours. A twitch is fine; pressing or leaving home is not.' },
+      { q: 'From S, which way is X?', options: ['Down and half a key to the right', 'Straight down', 'Down and to the left'], answer: 0, why: 'Like every bottom key except N: half a key right, under the gap between S and D.' },
+    ],
+  },
+
+  keysBN: {
+    blurb: 'The index fingers again: F to B is the longest bottom reach, and J to N is the only one that leans left.',
+    slides: [
+      {
+        title: 'Where B and N are',
+        visual: { type: 'keyReach', keys: ['b', 'n'], only: 'moves' },
+        body: `<p><kbd>B</kbd> belongs to your <b>left index finger</b>. From <kbd>F</kbd>, curl down and a key and a half to the right, under the gap between G and H. It is the longest reach on the bottom row.</p>
+               <p><kbd>N</kbd> belongs to your <b>right index finger</b>. From <kbd>J</kbd>, curl down and half a key to the <b>left</b>, under the gap between H and J. It is the only bottom key that leans left.</p>
+               ${keyTable(['b', 'n'])}`,
+      },
+      {
+        title: 'The movement',
+        visual: { type: 'curl', finger: 'index', f: 'li', label: 'Left index', swing: 'toward the middle of the keyboard', keys: { top: 'T', home: 'F', bottom: 'B' } },
+        body: `<p>B is the same curl as V plus a swing toward the middle. Because it is long, a small tilt of the hand is fine, but A S D stay over their keys and the finger comes straight back to the F bump.</p>
+               <p>N is a short curl down and slightly toward the middle. Both index fingers end up pointing at the centre of the keyboard, where B and N sit side by side, one for each hand.</p>`,
+      },
+      {
+        title: 'Common mistakes',
+        visual: { type: 'keyReach', keys: ['b', 'n'], only: 'mistakes', mistakes: [{ kind: 'finger', key: 'b', wrong: 'ri' }, { kind: 'key', key: 'n', wrong: 'm' }, { kind: 'key', key: 'b', wrong: 'v' }] },
+        body: dd(
+          ['Type B with the left index, always', 'Remember: from J, N is left and M is right', 'Reach the full key and a half for B'],
+          ['Let the right index take B because it\'s just as close', 'Land on M when you mean N', 'Stop short on V when you mean B'],
+        ),
+      },
+      {
+        title: 'Practise it before the lesson',
+        visual: null,
+        icon: 'keyboard',
+        body: `<ol>
+                 <li>Without pressing, swing your left index from F to B and back five times. The right hand stays still on J K L ;.</li>
+                 <li>Right index: J to N and back, five times.</li>
+                 <li>Then sort the neighbours, slowly: <code>fvf fbf jmj jnj</code>, and across the middle: <code>bn nb</code>.</li>
+               </ol>
+               ${tip('If B and N feel backwards, say the hands as you type: "left B, right N".')}`,
+      },
+    ],
+    quiz: [
+      { q: 'Which finger types B?', options: ['Right index', 'Left index', 'Either index, whichever is closer'], answer: 1, why: 'B is a left-hand key. It is about as far from J as from F, which is exactly why the rule matters.' },
+      { q: 'From J, which way is N?', options: ['Down and half a key to the left', 'Down and half a key to the right', 'Straight down'], answer: 0, why: 'N is the only bottom key that leans left. M is down and to the right.' },
+      { q: 'B is a long reach. Your hand tilts a little to get there. Is that okay?', options: ['Yes, if the other fingers stay over home and the index comes back to F', 'No, the hand must never move', 'Yes, and let the other fingers drift too'], answer: 0, why: 'A small tilt for a long reach is fine. Losing home is not.' },
+    ],
+  },
+
+  keysZSlash: {
+    blurb: 'The pinkies curl down: A to Z, ; to slash. Small, careful movements for the weakest fingers.',
+    slides: [
+      {
+        title: 'Where Z and slash are',
+        visual: { type: 'keyReach', keys: ['z', '/'], only: 'moves' },
+        body: `<p><kbd>Z</kbd> belongs to your <b>left pinky</b>. From <kbd>A</kbd>, curl down and half a key to the right, under the gap between A and S. Left Shift is the same pinky's other job, down and to the <b>left</b>.</p>
+               <p><kbd>/</kbd> (slash) belongs to your <b>right pinky</b>. From <kbd>;</kbd>, curl down and half a key to the right. Right Shift is just beyond it, further right. With Shift, the same key types <kbd>?</kbd>.</p>
+               ${keyTable(['z', '/'])}`,
+      },
+      {
+        title: 'The movement',
+        visual: { type: 'curl', finger: 'pinky', f: 'lp', label: 'Left pinky', keys: { top: 'Q', home: 'A', bottom: 'Z' } },
+        body: `<p>The pinky is short, so its curl is small. Keep the finger curved, curl it in onto Z, and come straight back to A. A slight tilt of the hand is fine; dropping your wrist onto the desk is not.</p>
+               <p>Your ring finger stays on S (and on L for the slash). It will want to help. Don't let it.</p>`,
+      },
+      {
+        title: 'Common mistakes',
+        visual: { type: 'keyReach', keys: ['z', '/'], only: 'mistakes', mistakes: [{ kind: 'finger', key: 'z', wrong: 'lr' }, { kind: 'slide', key: 'z' }, { kind: 'key', key: '/', wrong: 'ShiftRight' }] },
+        body: dd(
+          ['Use the pinky for Z, even though it is slower at first', 'Keep the wrist floating', 'Stop on slash; Right Shift is one key further'],
+          ['Let the ring finger take Z', 'Slide the whole hand down to reach Z', 'Overshoot the slash onto Right Shift'],
+        ),
+      },
+      {
+        title: 'Practise it before the lesson',
+        visual: null,
+        icon: 'keyboard',
+        body: `<ol>
+                 <li>Without pressing, curl your left pinky to Z and back to A five times. The ring finger stays on S.</li>
+                 <li>Right pinky: ; to slash and back, five times.</li>
+                 <li>Then press, slowly: <code>aza ;/; aza ;/;</code>.</li>
+               </ol>
+               ${tip('Z is rare in English, so it gets little practice in real text. Give it extra attention now and it won\'t slow you down later.')}`,
+      },
+    ],
+    quiz: [
+      { q: 'Which finger types Z?', options: ['Left ring', 'Left pinky', 'Left middle'], answer: 1, why: 'Z is the left pinky\'s key, down and half a key right of A.' },
+      { q: 'From A, which way is Left Shift?', options: ['Down and to the left', 'Down and to the right', 'Up'], answer: 0, why: 'Z is down and right, Shift is down and left. Same pinky, opposite directions.' },
+      { q: 'What does Shift + slash type?', options: ['?', '!', ':'], answer: 0, why: 'The question mark lives on the slash key.' },
     ],
   },
 

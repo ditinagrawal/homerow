@@ -185,12 +185,13 @@ const UNITS: UnitSpec[] = [
     id: 'bottom', title: 'Bottom row', goal: 18,
     blurb: 'Curl down, then come home. After this unit you can type every letter.',
     stages: [
-      withTheory(theory('bottomrow', 'Curling down + the full map'), stage(['v', 'm'], 'V and M', 'Index fingers curl down: F → V, J → M.',
-        { game: 'lava', mode: 'letters', goal: 35, title: 'Lava Row' }, { medium: REACH })),
-      stage(['c', ','], 'C and ,', 'Middle fingers curl down: D → C, K → comma.', { game: 'mole', mode: 'letters', goal: 40, title: 'Mole Patrol' }, { medium: REACH }),
-      stage(['x', '.'], 'X and .', 'Ring fingers curl down. The period lives under your right ring finger.', { game: 'lava', mode: 'letters', goal: 40, title: 'Lava Row' }, { medium: REACH }),
-      stage(['b', 'n'], 'B and N', 'Index fingers reach down and toward the middle.', { game: 'balloon', mode: 'words', goal: 15, title: 'Balloon Pop' }, { medium: REACH }),
-      stage(['z', '/'], 'Z and /', 'Pinkies curl down. Z is a stretch, so move slowly and come back to A.', { game: 'lava', mode: 'letters', goal: 45, title: 'Lava Row' }, { medium: REACH }),
+      // the bottom row gets a lecture for the movement itself, then one up close for every pair
+      withTheory(theory('bottomrow', 'How the bottom row works'), withTheory(theory('keysVM', 'V and M up close'), stage(['v', 'm'], 'V and M', 'Index fingers curl in: F → V and J → M, each half a key to the right. Your hand stays on the home row.',
+        { game: 'lava', mode: 'letters', goal: 35, title: 'Lava Row' }, { medium: REACH }))),
+      withTheory(theory('keysCComma', 'C and comma up close'), stage(['c', ','], 'C and ,', 'Middle fingers curl in: D → C and K → comma. Keep your index fingers on F and J.', { game: 'mole', mode: 'letters', goal: 40, title: 'Mole Patrol' }, { medium: REACH })),
+      withTheory(theory('keysXPeriod', 'X and period up close'), stage(['x', '.'], 'X and .', 'Ring fingers curl in: S → X and L → period. The middle fingers stay on D and K.', { game: 'lava', mode: 'letters', goal: 40, title: 'Lava Row' }, { medium: REACH })),
+      withTheory(theory('keysBN', 'B and N up close'), stage(['b', 'n'], 'B and N', 'B is the left index, a long reach right of F. N is the right index, half a key left of J.', { game: 'balloon', mode: 'words', goal: 15, title: 'Balloon Pop' }, { medium: REACH })),
+      withTheory(theory('keysZSlash', 'Z and slash up close'), stage(['z', '/'], 'Z and /', 'Pinkies curl in: A → Z and ; → slash. Keep the ring fingers on S and L.', { game: 'lava', mode: 'letters', goal: 45, title: 'Lava Row' }, { medium: REACH })),
       checkpoint('Words', [
         { kind: 'words', level: 'medium', title: 'Every letter', count: 24 },
         { kind: 'phrases', level: 'hard', title: 'Phrases', count: 7 },
@@ -494,6 +495,7 @@ function genPractice(L: Lesson) {
           g.push(pick([`${h}${k}${h}`, `${h}${k}${h}${k}`, `${k}${h}${k}`, `${h}${h}${k}${h}`]));
         }
       }
+      if (L.variant === 'reach') g.push(...columnDrills(L, letters));
       for (let i = 0; i < n; i++) g.push(mixGroup(letters, older, hard ? randInt(4, 6) : randInt(3, 5), hard ? 0.5 : 0.6));
       // the old keys you keep missing, drilled right next to the new ones
       const weak = tunedFor(L);
@@ -523,6 +525,21 @@ function leanWords(ws: string[], weak: string[], n: number) {
   const hit = weak.length ? ws.filter((w) => weak.some((k) => w.includes(k))) : [];
   const a = hit.length >= 3 ? sample(hit, Math.ceil(n / 3)) : [];
   return a.concat(sample(ws.filter((w) => !a.includes(w)), n - a.length));
+}
+
+/* Each finger's column, top to bottom (the index fingers have two). */
+const COLUMNS = ['qaz', 'wsx', 'edc', 'rfv', 'tgb', 'yhn', 'ujm', 'ik,', 'ol.', 'p;/'];
+/* Keys that are easy to mix up: same-finger neighbours on the bottom row, and B / N across the middle. */
+const CONFUSABLE = [['v', 'b'], ['n', 'm'], ['b', 'n']];
+/* Once a column is complete (r f v), run the finger up and down it so it learns the whole column it owns,
+   and pit easily confused keys against each other (vbv, nmn, bnb). */
+function columnDrills(L: Lesson, letters: string[]) {
+  const g: string[] = [];
+  COLUMNS.filter((c) => letters.some((k) => c.includes(k) && homeOf(k) !== k) && [...c].every((ch) => L.allowed.has(ch)))
+    .forEach((c) => { const r = [...c].reverse().join(''); g.push(c, r, `${c}${r.slice(1)}`); });
+  CONFUSABLE.filter(([a, b]) => (letters.includes(a) || letters.includes(b)) && L.allowed.has(a) && L.allowed.has(b))
+    .forEach(([a, b]) => g.push(`${a}${b}${a}`, `${b}${a}${b}`));
+  return g;
 }
 
 /* The home key a finger rests on (d for e and c, j for u, y, m…). */

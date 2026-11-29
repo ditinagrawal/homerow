@@ -62,3 +62,44 @@ export function fingersFor(ch: string): (Finger | null)[] {
   if (i.shiftId) out.push(FINGER[i.shiftId]);
   return out;
 }
+
+/* ---------- How a finger gets from home to a key ---------- */
+/* The home-row key each finger rests on. */
+export const HOME_KEY: Record<string, string> = { lp: 'a', lr: 's', lm: 'd', li: 'f', ri: 'j', rm: 'k', rr: 'l', rp: ';' };
+// key centres in key units (row, x), from the same widths the keyboard is drawn with
+const POS: Record<string, { row: number; x: number }> = {};
+ROWS.forEach((row, r) => {
+  let x = 0;
+  row.forEach((k) => {
+    const w = k.spacer || k.w;
+    if (!k.spacer && k.id) POS[k.id] = { row: r, x: x + w / 2 };
+    x += w;
+  });
+});
+const AMOUNT: Record<number, string> = { 0.25: 'a quarter of a key', 0.5: 'half a key', 0.75: 'three quarters of a key', 1: 'one key', 1.25: 'a key and a quarter', 1.5: 'a key and a half', 1.75: 'almost two keys', 2: 'two keys' };
+export interface Move {
+  home: string;
+  /* Rows from the home row: -2 number row, -1 top, 0 home, 1 bottom. */
+  rows: number;
+  /* Sideways distance in keys (negative = left). */
+  dx: number;
+  verb: string;
+  /* "curl down from F, half a key to the right" */
+  text: string;
+}
+/* The movement that types a character: which home key the finger leaves, and which way it goes.
+   Null for home keys themselves (and keys with no finger). */
+export function moveFor(ch: string): Move | null {
+  const i = info(ch);
+  const f = i.finger;
+  if (!f || f === 'th') return null;
+  const home = HOME_KEY[f];
+  const a = POS[home], b = POS[i.id];
+  if (!a || !b || i.id === home) return null;
+  const rows = b.row - a.row;
+  const dx = Math.round((b.x - a.x) * 4) / 4;
+  const verb = rows === 1 ? 'curl down' : rows === -1 ? 'reach up' : rows === -2 ? 'reach two rows up' : 'stretch sideways';
+  const name = home === ';' ? ';' : home.toUpperCase();
+  const side = dx === 0 ? 'straight' : `${AMOUNT[Math.abs(dx)] || `${Math.abs(dx)} keys`} to the ${dx < 0 ? 'left' : 'right'}`;
+  return { home, rows, dx, verb, text: `${verb} from ${name}, ${side}` };
+}

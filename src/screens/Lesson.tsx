@@ -5,7 +5,8 @@ import type { Anchor, Lesson } from '../lib/curriculum';
 import { store, type KeyStats, type RecordOutcome } from '../lib/store';
 import { sound } from '../lib/sound';
 import { fmtTime, hopMark, replayClass, toast } from '../lib/util';
-import { FINGER, fingersFor, idFromEvent, info } from '../lib/keyboard';
+import { FINGER, fingersFor, idFromEvent, info, moveFor } from '../lib/keyboard';
+import { Visual, type AnimSpec } from '../components/AnimVisual';
 import { icons } from '../lib/icons';
 import { Hands, Keyboard, type KeyboardHandle } from '../components/Keyboard';
 import { CountUp, Overlay, ResultStars } from '../components/ui';
@@ -97,8 +98,11 @@ function Intro({ L, onStart }: { L: Lesson; onStart: () => void }) {
   const fingers = new Set<string>();
   keys.forEach((k) => fingersFor(k).forEach((f) => { if (f) fingers.add(f); }));
   const first = info(keys[0]);
+  // keys reached from the home row (one row up or down, or a stretch): show the movement, animated
+  const reach = many ? [] : keys.filter((k) => { const m = moveFor(k); return !info(k).shift && !!m && Math.abs(m.rows) <= 1; });
+  const [spec] = useState<AnimSpec | null>(() => (reach.length ? { type: 'keyReach', keys: reach, brief: true, only: 'moves' } : null));
   return (
-    <Overlay labelledBy="intro-title">
+    <Overlay labelledBy="intro-title" wide={!!spec}>
       <span className="mono-label">New {keys.length > 1 ? 'keys' : 'key'}</span>
       <h2 id="intro-title">{L.title}</h2>
       {many
@@ -108,9 +112,12 @@ function Intro({ L, onStart }: { L: Lesson; onStart: () => void }) {
           </div>
         : <div className="keys-row">{keys.map((k) => {
             const i = info(k);
-            return <div key={k} className="key-intro"><span className={`cap cap--lg f-${i.finger}`}>{k.toUpperCase()}</span><span>{i.fingerName}{i.shift ? ' + shift' : ''}</span></div>;
+            const m = moveFor(k);
+            return <div key={k} className="key-intro"><span className={`cap cap--lg f-${i.finger}`}>{k.toUpperCase()}</span><span>{i.fingerName}{i.shift ? ' + shift' : ''}</span>{m && <span className="key-move">{m.text}</span>}</div>;
           })}</div>}
-      <div data-mini><Hands fingers={[...fingers] as ReturnType<typeof fingersFor>} /></div>
+      {spec
+        ? <div className="intro-anim"><Visual spec={spec} /></div>
+        : <div data-mini><Hands fingers={[...fingers] as ReturnType<typeof fingersFor>} /></div>}
       <p className="muted">{L.tip || ''}</p>
       <div className="card-actions"><button className="btn btn--lg" data-go autoFocus onClick={onStart}>Start <kbd>⏎</kbd></button></div>
     </Overlay>
@@ -471,6 +478,7 @@ export function LessonScreen({ L }: { L: Lesson }) {
   const ch = done ? null : text[view.idx] ?? null;
   const hintCh = text[Math.min(view.idx, text.length - 1)] ?? null; // the hint keeps the last key once finished
   const ki = hintCh != null ? info(hintCh) : null;
+  const mv = hintCh != null ? moveFor(hintCh) : null;
   // anchor drills: the anchor needed now (or next), and whether it is held
   const anc = done ? null : anchorNext(built.anchors, view.idx);
   const ancHeld = !!anc && held.has(anc.key);
@@ -524,6 +532,7 @@ export function LessonScreen({ L }: { L: Lesson }) {
             ? <span>No keyboard, no hints: eyes on the text. {strikes ? <b>{strikes - view.errors} {strikes - view.errors === 1 ? 'strike' : 'strikes'} left.</b> : null}</span>
             : ki && hintCh != null && <>
                 <span className={`finger-dot f-${ki.finger}`} /><span>Next</span> <kbd>{hintCh === ' ' ? 'space' : hintCh}</kbd> <span>{ki.fingerName}</span>
+                {mv && <span className="muted">· {mv.text}</span>}
                 {ki.shift && <> <span>+ hold <kbd>{ki.shiftId === 'ShiftLeft' ? 'left' : 'right'} shift</kbd></span></>}
                 {!view.started && <> <span className="muted">· the timer starts on your first key</span></>}
               </>}
